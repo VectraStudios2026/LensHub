@@ -291,6 +291,31 @@ class MediaPlaybackManager(private val context: Context) {
         return file
     }
 
+    fun ensureSampleVideoMp4(filename: String): File {
+        val dir = File(context.filesDir, "videos").apply { mkdirs() }
+        val file = File(dir, filename)
+        if (file.exists() && file.length() > 1024) return file
+        try {
+            context.resources.openRawResource(com.lenshub.glasses.R.raw.sample_pov).use { input ->
+                FileOutputStream(file).use { output -> input.copyTo(output) }
+            }
+        } catch (_: Exception) {
+        }
+        return file
+    }
+
+    fun extractVideoThumbnail(videoPath: String): Bitmap? {
+        return try {
+            val retriever = android.media.MediaMetadataRetriever()
+            retriever.setDataSource(videoPath)
+            val frame = retriever.getFrameAtTime(500_000L)
+            retriever.release()
+            frame
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun writeIntLE(buf: ByteArray, offset: Int, value: Int) {
         buf[offset] = (value and 0xFF).toByte()
         buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()

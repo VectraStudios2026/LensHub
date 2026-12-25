@@ -173,6 +173,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
             val photo1 = mediaPlayer.ensureSamplePhoto("m08t_pov_001.png", "Sunset Overlook", 0xFF007AFF.toInt())
             val photo2 = mediaPlayer.ensureSamplePhoto("m08t_pov_002.png", "City Skyline", 0xFFFF9500.toInt())
             val audio1 = mediaPlayer.ensureSampleAudioWav("glasses_memo_01.wav")
+            val video1 = mediaPlayer.ensureSampleVideoMp4("m08t_clip_004.mp4")
 
             val initial = listOf(
                 MediaItem(
@@ -201,8 +202,8 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
                     title = "M08T_CLIP_004.mp4",
                     type = MediaType.VIDEO,
                     timestampLabel = "Today • 9:30 AM",
-                    durationLabel = "00:24",
-                    filePath = photo1.absolutePath // preview thumbnail until real MP4 imported/synced
+                    durationLabel = "00:05",
+                    filePath = video1.absolutePath
                 )
             )
             _album.value = initial
@@ -359,17 +360,17 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         } else {
             val secs = stopRecordingTimer()
             val suffix = System.currentTimeMillis().toString().takeLast(4)
-            val thumb = mediaPlayer.ensureSamplePhoto("vid_thumb_$suffix.png", "Video $suffix", 0xFF5856D6.toInt())
+            val videoFile = mediaPlayer.ensureSampleVideoMp4("m08t_vid_$suffix.mp4")
             val item = MediaItem(
                 title = "M08T_VID_$suffix.mp4",
                 type = MediaType.VIDEO,
                 timestampLabel = "Just now • ${nowTime()}",
-                durationLabel = formatDuration(secs.coerceAtLeast(1)),
-                filePath = thumb.absolutePath
+                durationLabel = formatDuration(secs.coerceAtLeast(5)),
+                filePath = videoFile.absolutePath
             )
             _album.value = listOf(item) + _album.value
             syncWidgetState()
-            showBanner("Video saved (${item.durationLabel})")
+            showBanner("Video saved — tap in Library to play!")
         }
     }
 
@@ -538,14 +539,15 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
 
     fun createOneTapVideo(selectedIds: List<String>, styleName: String) {
         val count = selectedIds.size.coerceAtLeast(1)
-        val previewThumb = _album.value.firstOrNull { it.type == MediaType.PICTURE }?.filePath
+        val suffix = System.currentTimeMillis().toString().takeLast(3)
+        val videoFile = mediaPlayer.ensureSampleVideoMp4("onetap_$suffix.mp4")
         val reel = MediaItem(
-            title = "OneTap_${styleName.replace(" ", "")}_${System.currentTimeMillis().toString().takeLast(3)}.mp4",
+            title = "OneTap_${styleName.replace(" ", "")}_$suffix.mp4",
             type = MediaType.VIDEO,
             timestampLabel = "One-Tap Reel ($count clips) • ${nowTime()}",
             durationLabel = formatDuration(count * 5),
             isCollected = true,
-            filePath = previewThumb
+            filePath = videoFile.absolutePath
         )
         _album.value = listOf(reel) + _album.value
         syncWidgetState()

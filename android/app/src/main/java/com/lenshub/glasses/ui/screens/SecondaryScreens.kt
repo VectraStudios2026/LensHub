@@ -5,8 +5,7 @@ import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
-import android.widget.MediaController
-import android.widget.VideoView
+import com.lenshub.glasses.ui.components.AppleVideoPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -354,13 +353,17 @@ fun AlbumScreen(vm: LensHubViewModel) {
             ) {
                 items(filtered, key = { it.id }) { media ->
                     val isThisAudioActive = playback.activeItemId == media.id
-                    val thumbBmp = remember(media.filePath) {
-                        if (media.type != MediaType.RECORDING && !media.filePath.isNullOrBlank() && File(media.filePath).exists()) {
-                            try {
-                                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                                BitmapFactory.decodeFile(media.filePath, opts)
-                            } catch (_: Exception) {
-                                null
+                    val thumbBmp = remember(media.filePath, media.type) {
+                        if (!media.filePath.isNullOrBlank() && File(media.filePath).exists()) {
+                            when (media.type) {
+                                MediaType.PICTURE -> try {
+                                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                    BitmapFactory.decodeFile(media.filePath, opts)
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                MediaType.VIDEO -> vm.mediaPlayer.extractVideoThumbnail(media.filePath)
+                                MediaType.RECORDING -> null
                             }
                         } else null
                     }
@@ -537,25 +540,10 @@ private fun MediaViewerDialog(
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            if (isRealVideoFile) {
-                var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
-                DisposableEffect(Unit) {
-                    onDispose { videoViewRef?.stopPlayback() }
-                }
-                AndroidView(
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            val mc = MediaController(ctx)
-                            mc.setAnchorView(this)
-                            setMediaController(mc)
-                            setVideoPath(item.filePath)
-                            setOnPreparedListener { start() }
-                            videoViewRef = this
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.Center)
+            if (isRealVideoFile && !item.filePath.isNullOrBlank()) {
+                AppleVideoPlayer(
+                    videoPath = item.filePath,
+                    modifier = Modifier.fillMaxSize()
                 )
             } else if (fullBitmap != null) {
                 Image(

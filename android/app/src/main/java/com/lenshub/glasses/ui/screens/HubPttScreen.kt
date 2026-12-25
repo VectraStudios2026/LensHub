@@ -82,6 +82,8 @@ fun HubPttScreen(vm: LensHubViewModel) {
     val hubRunning by vm.hubServer.isRunning.collectAsState()
     val micLevel by vm.audioEngine.micLevel.collectAsState()
     val btRouted by vm.audioEngine.bluetoothMicRouted.collectAsState()
+    val audioOutputName by vm.audioEngine.activeAudioOutputName.collectAsState()
+    val btAudioConnected by vm.audioEngine.isBluetoothAudioConnected.collectAsState()
     val settings by vm.settings.collectAsState()
     val haptics = LocalHapticFeedback.current
 
@@ -150,7 +152,7 @@ fun HubPttScreen(vm: LensHubViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -174,13 +176,14 @@ fun HubPttScreen(vm: LensHubViewModel) {
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(if (glasses.isConnected) p.green else p.orange)
+                                                .background(if (btAudioConnected) p.green else p.orange)
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = if (glasses.isDemoMode) "Hub Ready • Demo Glasses" else "Connected",
-                                            color = p.secondaryLabel,
-                                            fontSize = 13.sp
+                                            text = "Audio: $audioOutputName",
+                                            color = if (btAudioConnected) p.green else p.secondaryLabel,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -203,7 +206,7 @@ fun HubPttScreen(vm: LensHubViewModel) {
                         HorizontalDivider(thickness = 0.5.dp, color = p.separator)
                         Spacer(Modifier.height(14.dp))
 
-                        // AirPlay / Wi-Fi Bridge URL Pill
+                        // AirPlay / Wi-Fi Bridge URL + Test Sound Pill
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -229,15 +232,16 @@ fun HubPttScreen(vm: LensHubViewModel) {
                                 }
                             }
                             Surface(
-                                color = p.pillBg,
+                                onClick = { vm.testGlassesAudio() },
+                                color = p.blue.copy(alpha = 0.12f),
                                 shape = RoundedCornerShape(999.dp)
                             ) {
                                 Text(
-                                    if (btRouted) "BT SCO" else "LIVE",
-                                    color = if (btRouted) p.blue else p.green,
+                                    if (btRouted) "BT Mic" else "Test Sound",
+                                    color = p.blue,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
                         }

@@ -46,6 +46,8 @@ class AudioMixer(val frameSamples: Int = 320) {
 
     fun getDeviceLevel(deviceId: String): Float = levels[deviceId] ?: 0f
 
+    fun hasPendingAudio(): Boolean = queues.values.any { it.isNotEmpty() }
+
     /**
      * Pulls one frame from each active device queue and mixes them into a single PCM-16 frame
      * using soft-clamped summation so multiple simultaneous speakers never wrap/clip harshly.

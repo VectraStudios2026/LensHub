@@ -3,6 +3,7 @@ package com.lenshub.glasses.audio
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -24,15 +25,19 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Full-duplex audio engine:
- * 1) Plays mixed audio from ALL connected devices to the glasses speakers (AudioTrack).
- * 2) Captures the glasses microphone (AudioRecord via Bluetooth SCO/HFP when enabled) and:
- *    - When a PTT target device is held, pushes mic PCM exclusively to that device.
- *    - When no PTT button is held, keeps mic strictly muted to all remote devices.
- *    - Can also record glasses mic audio directly to a WAV file in the Album.
+ * Full-duplex audio engine designed for Bluetooth AI Glasses (M08T):
+ *
+ * KEY DESIGN FIX:
+ * - Keeps Android in AudioManager.MODE_NORMAL by default so Bluetooth A2DP stereo playback
+ *   (MediaPlayer, VideoView, TTS, and Listen-All AudioTrack) stays connected to the glasses!
+ * - Only writes to AudioTrack when remote devices are actually sending audio (never holds a
+ *   silent VOICE_COMMUNICATION stream that breaks A2DP on Samsung/Android).
+ * - Only activates Bluetooth SCO / MODE_IN_COMMUNICATION ON DEMAND while Push-to-Talk is held
+ *   or while recording a voice memo, and immediately restores MODE_NORMAL when released!
  */
 class AudioHubEngine(
     private val context: Context,
@@ -53,6 +58,9 @@ class AudioHubEngine(
     private var audioRecord: AudioRecord? = null
 
     @Volatile
+    private var useBluetoothScoForMic: Boolean = true
+
+    @Volatile
     private var activePttTargetId: String? = null
 
     @Volatile
@@ -69,67 +77,170 @@ class AudioHubEngine(
     private val _bluetoothMicRouted = MutableStateFlow(false)
     val bluetoothMicRouted: StateFlow<Boolean> = _bluetoothMicRouted.asStateFlow()
 
+    private val _activeAudioOutputName = MutableStateFlow("Phone Speaker")
+    val activeAudioOutputName: StateFlow<String> = _activeAudioOutputName.asStateFlow()
+
+    private val _isBluetoothAudioConnected = MutableStateFlow(false)
+    val isBluetoothAudioConnected: StateFlow<Boolean> = _isBluetoothAudioConnected.asStateFlow()
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshAudioRouteInfo()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshAudioRouteInfo()
+        }
+    }
+
+    init {
+        try {
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        } catch (_: Exception) {
+        }
+        refreshAudioRouteInfo()
+    }
+
+    fun refreshAudioRouteInfo() {
+        try {
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val btA2dp = outputs.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            }
+            val btSco = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            val chosen = btA2dp ?: btSco
+            if (chosen != null) {
+                val product = chosen.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Glasses"
+                val modeTag = if (chosen.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) "BT Call" else "BT Audio"
+                _activeAudioOutputName.value = "$product ($modeTag)"
+                _isBluetoothAudioConnected.value = true
+            } else {
+                _activeAudioOutputName.value = "Phone Speaker"
+                _isBluetoothAudioConnected.value = false
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Plays a crisp 0.45s verification chime directly over USAGE_MEDIA (Bluetooth A2DP)
+     * so the user can immediately verify sound is reaching their M08T glasses.
+     */
+    fun playTestChimeToGlasses() {
+        scope.launch {
+            restoreNormalMediaMode()
+            val sr = 24000
+            val count = (sr * 0.45).toInt()
+            val samples = ShortArray(count)
+            for (i in 0 until count) {
+                val t = i.toDouble() / sr
+                val freq = if (t < 0.22) 659.25 else 880.0
+                val env = sin(PI * ((t % 0.22) / 0.22).coerceIn(0.0, 1.0))
+                samples[i] = (sin(2.0 * PI * freq * t) * 14000.0 * env).toInt().toShort()
+            }
+            val track = buildMediaAudioTrack(sr, samples.size * 2) ?: return@launch
+            try {
+                track.play()
+                track.write(samples, 0, samples.size)
+                delay(500)
+                track.stop()
+                track.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     fun setPttTarget(deviceId: String?, deviceName: String?) {
         activePttTargetId = deviceId
         hubServer.broadcastPttState(deviceId, deviceName)
+        if (deviceId != null) {
+            if (useBluetoothScoForMic) {
+                enableBluetoothCommunicationRoute()
+            }
+            ensureCaptureRunning()
+        } else {
+            if (recordingFileOut == null) {
+                stopCaptureAndRestoreMedia()
+            }
+        }
     }
 
-    @SuppressLint("MissingPermission")
     fun start(useBluetoothSco: Boolean) {
+        useBluetoothScoForMic = useBluetoothSco
         if (_isEngineActive.value) return
         _isEngineActive.value = true
 
-        if (useBluetoothSco) {
-            enableBluetoothCommunicationRoute()
-        }
+        // Always start in MODE_NORMAL so Bluetooth A2DP audio stays connected to glasses!
+        restoreNormalMediaMode()
+        refreshAudioRouteInfo()
 
-        // Start playback loop (listen to ALL connected devices mixed together -> glasses speakers)
+        // Playback loop: ONLY writes to USAGE_MEDIA AudioTrack when remote devices send audio
         playbackJob = scope.launch {
-            val minBuf = AudioTrack.getMinBufferSize(
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(FRAME_SAMPLES * 4)
-
-            val track = try {
-                AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(minBuf)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-            } catch (_: Exception) {
-                null
-            }
-
-            audioTrack = track
-            track?.play()
-
             while (isActive && _isEngineActive.value) {
+                if (!mixer.hasPendingAudio()) {
+                    delay(35)
+                    continue
+                }
+                val track = audioTrack ?: buildMediaAudioTrack(SAMPLE_RATE, FRAME_SAMPLES * 8)?.also {
+                    it.play()
+                    audioTrack = it
+                }
                 val mixed = mixer.mixNextFrame()
                 track?.write(mixed, 0, mixed.size)
                 delay(18)
             }
-            try {
-                track?.stop()
-                track?.release()
-            } catch (_: Exception) {
-            }
-            audioTrack = null
+            releaseAudioTrack()
         }
+    }
 
-        // Start glasses mic capture loop (only forwards to activePttTargetId when held!)
+    fun stop() {
+        _isEngineActive.value = false
+        activePttTargetId = null
+        playbackJob?.cancel()
+        stopCaptureAndRestoreMedia()
+        releaseAudioTrack()
+    }
+
+    fun startWavRecording(outputFile: File) {
+        try {
+            outputFile.parentFile?.mkdirs()
+            val fos = FileOutputStream(outputFile)
+            fos.write(ByteArray(44))
+            recordedBytes = 0
+            activeRecordingFile = outputFile
+            recordingFileOut = fos
+            if (useBluetoothScoForMic) {
+                enableBluetoothCommunicationRoute()
+            }
+            ensureCaptureRunning()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun stopWavRecording(): File? {
+        val fos = recordingFileOut ?: return null
+        val file = activeRecordingFile
+        recordingFileOut = null
+        activeRecordingFile = null
+        try {
+            fos.flush()
+            fos.close()
+            if (file != null) {
+                writeWavHeader(file, recordedBytes)
+            }
+        } catch (_: Exception) {
+        }
+        if (activePttTargetId == null) {
+            stopCaptureAndRestoreMedia()
+        }
+        return file
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun ensureCaptureRunning() {
+        if (captureJob?.isActive == true) return
         captureJob = scope.launch {
             val minBuf = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
@@ -137,9 +248,15 @@ class AudioHubEngine(
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(FRAME_SAMPLES * 4)
 
+            val source = if (useBluetoothScoForMic) {
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            } else {
+                MediaRecorder.AudioSource.MIC
+            }
+
             val recorder = try {
                 AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    source,
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -152,33 +269,21 @@ class AudioHubEngine(
             audioRecord = recorder
             recorder?.startRecording()
             val frame = ShortArray(FRAME_SAMPLES)
-            var simPhase = 0.0
 
-            while (isActive && _isEngineActive.value) {
+            while (isActive && (activePttTargetId != null || recordingFileOut != null)) {
                 val readCount = if (recorder != null) {
                     recorder.read(frame, 0, frame.size)
                 } else {
-                    // Graceful fallback meter when mic permission isn't granted yet
-                    if (activePttTargetId != null) {
-                        for (i in frame.indices) {
-                            frame[i] = (sin(simPhase) * 2800).toInt().toShort()
-                            simPhase += 0.14
-                        }
-                        frame.size
-                    } else {
-                        frame.fill(0)
-                        delay(20)
-                        frame.size
-                    }
+                    frame.fill(0)
+                    delay(20)
+                    frame.size
                 }
 
                 if (readCount > 0) {
                     val rms = AudioMixer.computeRmsLevel(frame)
-                    val target = activePttTargetId
-                    _micLevel.value = if (target != null || recordingFileOut != null) rms else rms * 0.15f
-
+                    _micLevel.value = rms
                     val bytes = AudioMixer.shortsToBytes(frame, readCount)
-                    if (target != null) {
+                    activePttTargetId?.let { target ->
                         hubServer.sendPttAudio(target, bytes)
                     }
                     recordingFileOut?.let { out ->
@@ -201,75 +306,66 @@ class AudioHubEngine(
         }
     }
 
-    fun stop() {
-        _isEngineActive.value = false
-        activePttTargetId = null
-        playbackJob?.cancel()
+    private fun stopCaptureAndRestoreMedia() {
         captureJob?.cancel()
-        disableBluetoothCommunicationRoute()
-    }
-
-    fun startWavRecording(outputFile: File) {
+        captureJob = null
         try {
-            outputFile.parentFile?.mkdirs()
-            val fos = FileOutputStream(outputFile)
-            fos.write(ByteArray(44)) // Placeholder WAV header
-            recordedBytes = 0
-            activeRecordingFile = outputFile
-            recordingFileOut = fos
+            audioRecord?.stop()
+            audioRecord?.release()
         } catch (_: Exception) {
         }
+        audioRecord = null
+        _micLevel.value = 0f
+        restoreNormalMediaMode()
     }
 
-    fun stopWavRecording(): File? {
-        val fos = recordingFileOut ?: return null
-        val file = activeRecordingFile
-        recordingFileOut = null
-        activeRecordingFile = null
-        try {
-            fos.flush()
-            fos.close()
-            if (file != null) {
-                writeWavHeader(file, recordedBytes)
+    private fun buildMediaAudioTrack(sampleRate: Int, bufferBytes: Int): AudioTrack? {
+        return try {
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(bufferBytes)
+
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            // Explicitly prefer connected Bluetooth A2DP glasses if available
+            val btA2dp = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
             }
+            if (btA2dp != null) {
+                track.preferredDevice = btA2dp
+            }
+            track
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun releaseAudioTrack() {
+        try {
+            audioTrack?.stop()
+            audioTrack?.release()
         } catch (_: Exception) {
         }
-        return file
-    }
-
-    private fun writeWavHeader(file: File, pcmDataSize: Int) {
-        val totalDataLen = pcmDataSize + 36
-        val byteRate = SAMPLE_RATE * 2
-        val header = ByteArray(44)
-        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte(); header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
-        writeIntLE(header, 4, totalDataLen)
-        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte(); header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
-        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte(); header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
-        writeIntLE(header, 16, 16) // PCM chunk size
-        writeShortLE(header, 20, 1) // AudioFormat = PCM
-        writeShortLE(header, 22, 1) // Mono
-        writeIntLE(header, 24, SAMPLE_RATE)
-        writeIntLE(header, 28, byteRate)
-        writeShortLE(header, 32, 2) // BlockAlign
-        writeShortLE(header, 34, 16) // BitsPerSample
-        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte(); header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
-        writeIntLE(header, 40, pcmDataSize)
-        RandomAccessFile(file, "rw").use { raf ->
-            raf.seek(0)
-            raf.write(header)
-        }
-    }
-
-    private fun writeIntLE(buf: ByteArray, offset: Int, value: Int) {
-        buf[offset] = (value and 0xFF).toByte()
-        buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
-        buf[offset + 2] = ((value ushr 16) and 0xFF).toByte()
-        buf[offset + 3] = ((value ushr 24) and 0xFF).toByte()
-    }
-
-    private fun writeShortLE(buf: ByteArray, offset: Int, value: Int) {
-        buf[offset] = (value and 0xFF).toByte()
-        buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        audioTrack = null
     }
 
     private fun enableBluetoothCommunicationRoute() {
@@ -295,7 +391,7 @@ class AudioHubEngine(
         }
     }
 
-    private fun disableBluetoothCommunicationRoute() {
+    fun restoreNormalMediaMode() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioManager.clearCommunicationDevice()
@@ -309,5 +405,41 @@ class AudioHubEngine(
         } catch (_: Exception) {
         }
         _bluetoothMicRouted.value = false
+        refreshAudioRouteInfo()
+    }
+
+    private fun writeWavHeader(file: File, pcmDataSize: Int) {
+        val totalDataLen = pcmDataSize + 36
+        val byteRate = SAMPLE_RATE * 2
+        val header = ByteArray(44)
+        "RIFF".toByteArray().copyInto(header, 0)
+        writeIntLE(header, 4, totalDataLen)
+        "WAVE".toByteArray().copyInto(header, 8)
+        "fmt ".toByteArray().copyInto(header, 12)
+        writeIntLE(header, 16, 16)
+        writeShortLE(header, 20, 1)
+        writeShortLE(header, 22, 1)
+        writeIntLE(header, 24, SAMPLE_RATE)
+        writeIntLE(header, 28, byteRate)
+        writeShortLE(header, 32, 2)
+        writeShortLE(header, 34, 16)
+        "data".toByteArray().copyInto(header, 36)
+        writeIntLE(header, 40, pcmDataSize)
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.seek(0)
+            raf.write(header)
+        }
+    }
+
+    private fun writeIntLE(buf: ByteArray, offset: Int, value: Int) {
+        buf[offset] = (value and 0xFF).toByte()
+        buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        buf[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+        buf[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+
+    private fun writeShortLE(buf: ByteArray, offset: Int, value: Int) {
+        buf[offset] = (value and 0xFF).toByte()
+        buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
     }
 }

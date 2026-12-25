@@ -1,6 +1,10 @@
 package com.lenshub.glasses.ui.screens
 
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -174,7 +178,7 @@ fun GlassesHomeScreen(
                 // Wi-Fi Direct Sync & Album Bar
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Surface(
-                        onClick = { vm.triggerWifiDirectSync() },
+                        onClick = { activeModal = "wifi" },
                         color = p.card,
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(0.5.dp, p.separator),
@@ -315,6 +319,14 @@ fun GlassesHomeScreen(
             },
             onDismiss = { activeModal = null }
         )
+        "wifi" -> WifiSyncDialog(
+            vm = vm,
+            onOpenLibrary = {
+                activeModal = null
+                onNavigateToAlbum()
+            },
+            onDismiss = { activeModal = null }
+        )
         "guide" -> GuideDialog(onDismiss = { activeModal = null })
     }
 }
@@ -413,10 +425,14 @@ private fun BleScannerDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
+                        onClick = { vm.bleManager.autoConnectPairedGlasses() },
+                        colors = ButtonDefaults.buttonColors(containerColor = p.green)
+                    ) { Text("Auto-Link") }
+                    Button(
                         onClick = { if (scanning) vm.bleManager.stopScan() else vm.bleManager.startScan() },
                         colors = ButtonDefaults.buttonColors(containerColor = p.blue)
                     ) { Text(if (scanning) "Stop" else "Scan") }
-                    OutlinedButton(onClick = { vm.bleManager.disconnect() }) { Text("Disconnect") }
+                    OutlinedButton(onClick = { vm.bleManager.disconnect() }) { Text("Off") }
                 }
                 if (results.isEmpty()) {
                     Text("Tap Scan to discover nearby M08T_F2B7 glasses.", color = p.secondaryLabel, fontSize = 13.sp)
@@ -767,5 +783,82 @@ private fun GuideDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = p.blue) } }
+    )
+}
+
+@Composable
+private fun WifiSyncDialog(
+    vm: LensHubViewModel,
+    onOpenLibrary: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalApplePalette.current
+    val context = LocalContext.current
+    val glasses by vm.glasses.collectAsState()
+    val discoveredIp by vm.bleManager.discoveredWifiIp.collectAsState()
+    var customIp by remember(discoveredIp) { mutableStateOf(discoveredIp ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.card,
+        title = { Text("Sync Wi-Fi to M08T Glasses", color = p.label, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Pull 8MP photos & 1080p videos straight from your glasses over Wi-Fi to view and play in LensHub:",
+                    color = p.secondaryLabel,
+                    fontSize = 13.sp
+                )
+                Button(
+                    onClick = {
+                        val cfg = vm.settings.value.bleProtocol
+                        vm.bleManager.sendHexCommand(cfg, cfg.wifiSyncHex, "Wake M08T Wi-Fi")
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            Intent(Settings.Panel.ACTION_WIFI)
+                        } else {
+                            Intent(Settings.ACTION_WIFI_SETTINGS)
+                        }
+                        try {
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.blue)
+                ) {
+                    Text("1. Open Phone Wi-Fi & Join M08T Hotspot")
+                }
+
+                OutlinedTextField(
+                    value = customIp,
+                    onValueChange = { customIp = it },
+                    label = { Text("Glasses IP (blank = auto-detect)") },
+                    placeholder = { Text("192.168.49.1 or 192.168.1.1") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = { vm.triggerWifiDirectSync(customIp.ifBlank { null }) },
+                    enabled = !glasses.wifiSyncActive,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.green)
+                ) {
+                    Text(if (glasses.wifiSyncActive) "Downloading from Glasses..." else "2. Download Videos & Photos Now")
+                }
+
+                Text(
+                    "Tip: LensHub automatically scans 192.168.49.1, 192.168.1.1, 192.168.43.1, and your phone's M08T/Prism folders.",
+                    color = p.tertiaryLabel,
+                    fontSize = 11.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onOpenLibrary) { Text("Open Library", color = p.blue, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = p.secondaryLabel) }
+        }
     )
 }

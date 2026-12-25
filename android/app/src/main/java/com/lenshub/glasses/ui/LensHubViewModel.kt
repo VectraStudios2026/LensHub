@@ -14,6 +14,7 @@ import com.lenshub.glasses.audio.AudioMixer
 import com.lenshub.glasses.ble.GlassesBleManager
 import com.lenshub.glasses.hub.MultiDeviceHubServer
 import com.lenshub.glasses.media.ComicFilter
+import com.lenshub.glasses.media.GlassesSyncManager
 import com.lenshub.glasses.media.MediaPlaybackManager
 import com.lenshub.glasses.model.AiProvider
 import com.lenshub.glasses.model.AppSettings
@@ -58,6 +59,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     val audioEngine = AudioHubEngine(application, mixer, hubServer)
     val bleManager = GlassesBleManager(application)
     val mediaPlayer = MediaPlaybackManager(application)
+    private val syncManager = GlassesSyncManager(application)
 
     private var tts: TextToSpeech? = null
     private var recordingTimerJob: Job? = null
@@ -228,6 +230,8 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         }
 
         startHub()
+        bleManager.detectPairedGlasses()
+        audioEngine.refreshAudioRouteInfo()
 
         viewModelScope.launch {
             while (isActive) {
@@ -260,7 +264,15 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         audioEngine.stop()
         hubServer.stop()
         startHub()
-        showBanner("Audio Hub active on ${hubServer.hubUrl.value}")
+        bleManager.detectPairedGlasses()
+        audioEngine.refreshAudioRouteInfo()
+        showBanner("Audio Hub active • Output: ${audioEngine.activeAudioOutputName.value}")
+    }
+
+    fun testGlassesAudio() {
+        audioEngine.refreshAudioRouteInfo()
+        audioEngine.playTestChimeToGlasses()
+        showBanner("Playing test chime -> ${audioEngine.activeAudioOutputName.value}")
     }
 
     fun selectDevice(deviceId: String) {
@@ -435,14 +447,23 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         sendAiPrompt(customPrompt, attachmentLabel = "M08T Camera Snapshot")
     }
 
-    fun triggerWifiDirectSync() {
+    fun triggerWifiDirectSync(customIp: String? = null) {
         val cfg = _settings.value.bleProtocol
         bleManager.sendHexCommand(cfg, cfg.wifiSyncHex, "Wi-Fi Direct Sync")
         _glasses.value = _glasses.value.copy(wifiSyncActive = true)
-        showBanner("Requested M08T Wi-Fi Direct media sync")
+        showBanner("Syncing videos & photos from M08T glasses...")
         viewModelScope.launch {
-            delay(2500)
+            val result = syncManager.syncMedia(bleManager.discoveredWifiIp.value, customIp)
+            if (result.syncedItems.isNotEmpty()) {
+                val existingPaths = _album.value.mapNotNull { it.filePath }.toSet()
+                val newOnes = result.syncedItems.filter { it.filePath !in existingPaths }
+                if (newOnes.isNotEmpty()) {
+                    _album.value = newOnes + _album.value
+                    syncWidgetState()
+                }
+            }
             _glasses.value = _glasses.value.copy(wifiSyncActive = false)
+            showBanner(result.summaryMessage)
         }
     }
 

@@ -8,8 +8,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,13 +38,15 @@ data class AudioPlaybackState(
 )
 
 /**
- * Real Android MediaPlayer wrapper for listening to WAV/MP3/M4A recordings inside the app,
- * plus local sample asset generator so default Album items are genuinely viewable & playable.
+ * Real Android MediaPlayer wrapper with explicit AudioFocus + Bluetooth A2DP routing
+ * so Library audio playback ALWAYS routes cleanly to connected M08T glasses.
  */
 class MediaPlaybackManager(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var mediaPlayer: MediaPlayer? = null
+    private var focusRequest: AudioFocusRequest? = null
     private var progressJob: Job? = null
 
     private val _playback = MutableStateFlow(AudioPlaybackState())
@@ -53,6 +59,7 @@ class MediaPlaybackManager(private val context: Context) {
                 mediaPlayer?.pause()
                 _playback.value = current.copy(isPlaying = false)
             } else {
+                ensureMediaAudioRouteAndFocus()
                 mediaPlayer?.start()
                 _playback.value = current.copy(isPlaying = true)
                 startProgressLoop()
@@ -67,24 +74,37 @@ class MediaPlaybackManager(private val context: Context) {
         }
 
         try {
+            ensureMediaAudioRouteAndFocus()
+
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+
             val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
+                setAudioAttributes(attrs)
                 if (filePath.startsWith("content://")) {
                     setDataSource(context, Uri.parse(filePath))
                 } else {
                     setDataSource(filePath)
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val btA2dp = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                    }
+                    if (btA2dp != null) {
+                        preferredDevice = btA2dp
+                    }
+                }
+                setVolume(1.0f, 1.0f)
                 prepare()
                 start()
             }
             mp.setOnCompletionListener {
                 _playback.value = _playback.value.copy(isPlaying = false, positionMs = _playback.value.durationMs)
                 progressJob?.cancel()
+                abandonFocus()
             }
             mediaPlayer = mp
             _playback.value = AudioPlaybackState(
@@ -120,7 +140,48 @@ class MediaPlaybackManager(private val context: Context) {
         } catch (_: Exception) {
         }
         mediaPlayer = null
+        abandonFocus()
         _playback.value = AudioPlaybackState()
+    }
+
+    private fun ensureMediaAudioRouteAndFocus() {
+        try {
+            // Ensure we are NOT stuck in MODE_IN_COMMUNICATION / SCO which silences A2DP
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.stopBluetoothSco()
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = false
+            }
+            audioManager.mode = AudioManager.MODE_NORMAL
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                focusRequest = req
+                audioManager.requestAudioFocus(req)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonFocus() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun startProgressLoop() {
@@ -136,10 +197,6 @@ class MediaPlaybackManager(private val context: Context) {
         }
     }
 
-    /**
-     * Generates a crisp local PNG snapshot so default Album photos and new demo captures
-     * are real viewable files that also work with Comic Book Light!
-     */
     fun ensureSamplePhoto(filename: String, title: String, accentHex: Int = 0xFF007AFF.toInt()): File {
         val dir = File(context.filesDir, "photos").apply { mkdirs() }
         val file = File(dir, filename)
@@ -150,7 +207,6 @@ class MediaPlaybackManager(private val context: Context) {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
-        // Scenic Apple-style gradient sky + architectural horizon
         val bgPaint = Paint().apply {
             shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
@@ -161,11 +217,9 @@ class MediaPlaybackManager(private val context: Context) {
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-        // Soft glowing sun / lens circle
         val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 255, 255, 255) }
         c.drawCircle(w * 0.72f, h * 0.28f, 74f, sunPaint)
 
-        // Mountain / skyline silhouettes
         val hillPaint1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(140, 28, 28, 30) }
         val path1 = android.graphics.Path().apply {
             moveTo(0f, h * 0.72f)
@@ -179,7 +233,6 @@ class MediaPlaybackManager(private val context: Context) {
         }
         c.drawPath(path1, hillPaint1)
 
-        // Subtle POV camera badge
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 34f
@@ -194,10 +247,6 @@ class MediaPlaybackManager(private val context: Context) {
         return file
     }
 
-    /**
-     * Generates a clean, real 3-second pleasant harmonic WAV memo so the user can test
-     * in-app audio playback immediately before recording their own glasses voice memo.
-     */
     fun ensureSampleAudioWav(filename: String): File {
         val dir = File(context.filesDir, "recordings").apply { mkdirs() }
         val file = File(dir, filename)
@@ -207,14 +256,14 @@ class MediaPlaybackManager(private val context: Context) {
         val seconds = 3
         val totalSamples = sampleRate * seconds
         val pcm = ByteArray(totalSamples * 2)
-        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50) // C5-E5-G5-C6 Apple-like chime
+        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50)
 
         for (i in 0 until totalSamples) {
             val t = i.toDouble() / sampleRate
             val noteIdx = ((t / 0.75).toInt()).coerceIn(0, notes.lastIndex)
             val localT = t - noteIdx * 0.75
             val env = sin(PI * (localT / 0.75).coerceIn(0.0, 1.0))
-            val sample = (sin(2.0 * PI * notes[noteIdx] * t) * 9000.0 * env).toInt().toShort()
+            val sample = (sin(2.0 * PI * notes[noteIdx] * t) * 14000.0 * env).toInt().toShort()
             pcm[i * 2] = (sample.toInt() and 0xFF).toByte()
             pcm[i * 2 + 1] = ((sample.toInt() ushr 8) and 0xFF).toByte()
         }

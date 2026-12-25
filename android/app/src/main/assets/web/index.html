@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>LensHub Device Bridge — Multi-Device Audio &amp; PTT Client</title>
+  <style>
+    :root {
+      --bg-light: #f4f6fa;
+      --bg-dark: #0b0e14;
+      --surface-light: #ffffff;
+      --surface-dark: #141923;
+      --elevated-light: #eef1f7;
+      --elevated-dark: #1c2331;
+      --border-light: #d7deea;
+      --border-dark: #273142;
+      --text-light: #111827;
+      --text-dark: #f3f4f6;
+      --muted-light: #4b5563;
+      --muted-dark: #9ca3af;
+      --accent-light: #e04810;
+      --accent-dark: #ff5a1f;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --elevated: var(--elevated-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --green: #10b981;
+      --red: #ef4444;
+      --blue: #3b82f6;
+
+      color-scheme: light dark;
+      accent-color: var(--accent);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --elevated: var(--elevated-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --accent: var(--accent-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --elevated: light-dark(var(--elevated-light), var(--elevated-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+      }
+    }
+
+    @supports not (accent-color: auto) {
+      input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 8px;
+        border-radius: 4px;
+        background: linear-gradient(to right, var(--accent) var(--progress, 80%), var(--border) var(--progress, 80%));
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--accent);
+        margin-top: -4px;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px 14px;
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+    }
+
+    h1 { margin: 0; font-size: 18px; }
+    .sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+
+    .badge {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--elevated);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .badge.connected { color: var(--green); border-color: var(--green); }
+
+    .ptt-banner {
+      border-radius: 14px;
+      padding: 16px;
+      background: var(--elevated);
+      border: 1.5px solid var(--border);
+      text-align: center;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .ptt-banner.live {
+      border-color: var(--red);
+      background: color-mix(in srgb, var(--red) 14%, var(--surface));
+    }
+    .ptt-title { font-weight: 800; font-size: 15px; }
+    .ptt-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    input[type="text"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 480px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .btn-primary { background: var(--accent); color: #fff; flex: 1; }
+    .btn-secondary { background: var(--elevated); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: var(--red); color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .meter-wrap {
+      margin-top: 10px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--elevated);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--green);
+      transition: width 0.08s linear;
+    }
+
+    .chat-log {
+      max-height: 140px;
+      overflow-y: auto;
+      background: var(--elevated);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .chat-row { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="card header">
+      <div class="brand">
+        <div class="logo">LH</div>
+        <div>
+          <h1>LensHub Device Bridge</h1>
+          <p class="sub">Join your M08T Glasses Multi-Device Audio &amp; PTT Hub</p>
+        </div>
+      </div>
+      <span id="statusBadge" class="badge">DISCONNECTED</span>
+    </section>
+
+    <section id="pttBanner" class="ptt-banner" aria-live="polite">
+      <div id="pttTitle" class="ptt-title">GLASSES MIC: STANDBY (MUTED TO THIS DEVICE)</div>
+      <div id="pttSub" class="ptt-sub">Your audio streams to the glasses continuously. You will hear the glasses mic ONLY when PTT is held for this device.</div>
+    </section>
+
+    <section class="card">
+      <div class="grid-2">
+        <div>
+          <label for="deviceName">This Device Name</label>
+          <input id="deviceName" type="text" value="Work Laptop" placeholder="e.g., Gaming PC, Work Phone">
+        </div>
+        <div>
+          <label for="deviceCategory">Device Category</label>
+          <select id="deviceCategory">
+            <option value="PC_LAPTOP">PC / Laptop</option>
+            <option value="PHONE_TABLET">Phone / Tablet</option>
+            <option value="AI_GLASSES">AI Glasses</option>
+            <option value="RADIO_BT">Radio / BT Bridge</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top: 10px;">
+        <label for="wsUrl">LensHub WebSocket URL (auto-detected when opened from phone)</label>
+        <input id="wsUrl" type="text" placeholder="ws://192.168.1.42:8765/ws">
+      </div>
+
+      <div class="btn-row">
+        <button id="connectBtn" class="btn-primary">Connect &amp; Stream Audio to Glasses</button>
+        <button id="muteOutBtn" class="btn-secondary" disabled>Mute Out</button>
+      </div>
+
+      <div style="margin-top: 14px;">
+        <label for="spkGain">Incoming Glasses PTT Volume: <span id="spkGainLabel">90%</span></label>
+        <input id="spkGain" type="range" min="0" max="100" value="90" style="width: 100%;">
+      </div>
+
+      <div class="meter-wrap" aria-label="Outgoing audio level">
+        <div id="levelFill" class="meter-fill"></div>
+      </div>
+      <p id="audioHint" class="sub" style="margin-top: 6px;">Tip: On PC/Mac, select a virtual audio cable or microphone to route Discord/calls/system audio to your M08T glasses.</p>
+    </section>
+
+    <section class="card">
+      <label>Group Chat Room (Synced with LensHub App)</label>
+      <div id="chatLog" class="chat-log">
+        <div class="sub">Connected devices can exchange quick text notes here.</div>
+      </div>
+      <div class="chat-row">
+        <input id="chatInput" type="text" placeholder="Send message to glasses &amp; room...">
+        <button id="chatSendBtn" class="btn-secondary">Send</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const wsUrlInput = document.getElementById('wsUrl');
+    const deviceNameInput = document.getElementById('deviceName');
+    const deviceCategoryInput = document.getElementById('deviceCategory');
+    const connectBtn = document.getElementById('connectBtn');
+    const muteOutBtn = document.getElementById('muteOutBtn');
+    const statusBadge = document.getElementById('statusBadge');
+    const pttBanner = document.getElementById('pttBanner');
+    const pttTitle = document.getElementById('pttTitle');
+    const pttSub = document.getElementById('pttSub');
+    const levelFill = document.getElementById('levelFill');
+    const spkGain = document.getElementById('spkGain');
+    const spkGainLabel = document.getElementById('spkGainLabel');
+    const chatLog = document.getElementById('chatLog');
+    const chatInput = document.getElementById('chatInput');
+    const chatSendBtn = document.getElementById('chatSendBtn');
+
+    // Auto-populate WebSocket URL from current page host when served by Android LensHub
+    if (location.protocol.startsWith('http') && location.host) {
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsUrlInput.value = `${wsProto}//${location.host}/ws`;
+    } else {
+      wsUrlInput.value = 'ws://192.168.1.100:8765/ws';
+    }
+
+    let ws = null;
+    let audioCtx = null;
+    let mediaStream = null;
+    let processor = null;
+    let gainNode = null;
+    let nextPlayTime = 0;
+    let isOutMuted = false;
+
+    spkGain.addEventListener('input', (e) => {
+      spkGainLabel.textContent = `${e.target.value}%`;
+      if (!CSS.supports('accent-color', 'auto')) {
+        e.target.style.setProperty('--progress', `${e.target.value}%`);
+      }
+      if (gainNode) gainNode.gain.value = Number(e.target.value) / 100;
+    });
+
+    function appendChat(sender, text) {
+      const div = document.createElement('div');
+      const strong = document.createElement('strong');
+      strong.textContent = `${sender}: `;
+      div.appendChild(strong);
+      div.appendChild(document.createTextNode(text));
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function downsampleTo16k(float32, inputRate) {
+      const ratio = inputRate / 16000;
+      const outLen = Math.floor(float32.length / ratio);
+      const pcm = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const idx = Math.floor(i * ratio);
+        const s = Math.max(-1, Math.min(1, float32[idx]));
+        pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return pcm;
+    }
+
+    function playIncomingPcm16(arrayBuffer) {
+      if (!audioCtx) return;
+      const int16 = new Int16Array(arrayBuffer);
+      const float32 = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) {
+        float32[i] = int16[i] / 32768;
+      }
+      const buf = audioCtx.createBuffer(1, float32.length, 16000);
+      buf.copyToChannel(float32, 0);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(gainNode);
+      const now = audioCtx.currentTime;
+      if (nextPlayTime < now) nextPlayTime = now + 0.02;
+      src.start(nextPlayTime);
+      nextPlayTime += buf.duration;
+    }
+
+    async function connect() {
+      if (ws) {
+        disconnect();
+        return;
+      }
+      const url = wsUrlInput.value.trim();
+      if (!url) return;
+
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = Number(spkGain.value) / 100;
+      gainNode.connect(audioCtx.destination);
+      nextPlayTime = audioCtx.currentTime;
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        appendChat('System', `Mic/Line-in permission not granted (${err.message}). Connected in receive-only mode.`);
+      }
+
+      ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+
+      ws.onopen = () => {
+        statusBadge.textContent = 'CONNECTED';
+        statusBadge.classList.add('connected');
+        connectBtn.textContent = 'Disconnect';
+        connectBtn.classList.remove('btn-primary');
+        connectBtn.classList.add('btn-danger');
+        muteOutBtn.disabled = false;
+
+        ws.send(JSON.stringify({
+          type: 'register',
+          name: deviceNameInput.value.trim() || 'Web Device',
+          category: deviceCategoryInput.value
+        }));
+
+        if (mediaStream && audioCtx) {
+          const source = audioCtx.createMediaStreamSource(mediaStream);
+          processor = audioCtx.createScriptProcessor(2048, 1, 1);
+          processor.onaudioprocess = (ev) => {
+            if (!ws || ws.readyState !== WebSocket.OPEN || isOutMuted) {
+              levelFill.style.width = '0%';
+              return;
+            }
+            const input = ev.inputBuffer.getChannelData(0);
+            let sum = 0;
+            for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+            const rms = Math.sqrt(sum / input.length);
+            levelFill.style.width = `${Math.min(100, Math.round(rms * 350))}%`;
+            const pcm16 = downsampleTo16k(input, audioCtx.sampleRate);
+            ws.send(pcm16.buffer);
+          };
+          source.connect(processor);
+          processor.connect(audioCtx.destination);
+        }
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === 'string') {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'ptt_state') {
+              if (msg.talkingToYou) {
+                pttBanner.classList.add('live');
+                pttTitle.textContent = 'RECEIVING GLASSES MIC (PTT LIVE)';
+                pttSub.textContent = 'The M08T glasses wearer is holding Push-to-Talk for THIS device.';
+              } else {
+                pttBanner.classList.remove('live');
+                pttTitle.textContent = 'GLASSES MIC: STANDBY (MUTED TO THIS DEVICE)';
+                pttSub.textContent = msg.activeTargetName
+                  ? `Glasses mic is currently routed exclusively to: ${msg.activeTargetName}`
+                  : 'Your audio streams to the glasses. Glasses mic is gated/muted.';
+              }
+            } else if (msg.type === 'chat') {
+              appendChat(msg.sender || 'Hub', msg.text || '');
+            } else if (msg.type === 'registered') {
+              appendChat('Hub', `Connected to ${msg.hubName} as ${deviceNameInput.value}`);
+            }
+          } catch (_) {}
+        } else if (ev.data instanceof ArrayBuffer) {
+          playIncomingPcm16(ev.data);
+        }
+      };
+
+      ws.onclose = () => disconnect();
+      ws.onerror = () => appendChat('System', 'Could not connect to LensHub. Verify phone IP and Wi-Fi.');
+    }
+
+    function disconnect() {
+      if (processor) { try { processor.disconnect(); } catch (_) {} processor = null; }
+      if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+      if (audioCtx) { try { audioCtx.close(); } catch (_) {} audioCtx = null; }
+      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+      statusBadge.textContent = 'DISCONNECTED';
+      statusBadge.classList.remove('connected');
+      connectBtn.textContent = 'Connect & Stream Audio to Glasses';
+      connectBtn.classList.remove('btn-danger');
+      connectBtn.classList.add('btn-primary');
+      muteOutBtn.disabled = true;
+      pttBanner.classList.remove('live');
+      pttTitle.textContent = 'GLASSES MIC: STANDBY (MUTED TO THIS DEVICE)';
+      levelFill.style.width = '0%';
+    }
+
+    connectBtn.addEventListener('click', connect);
+    muteOutBtn.addEventListener('click', () => {
+      isOutMuted = !isOutMuted;
+      muteOutBtn.textContent = isOutMuted ? 'Unmute Out' : 'Mute Out';
+    });
+    chatSendBtn.addEventListener('click', () => {
+      const text = chatInput.value.trim();
+      if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ type: 'chat', text }));
+      chatInput.value = '';
+    });
+  </script>
+</body>
+</html>

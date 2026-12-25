@@ -108,6 +108,7 @@ data class TranslationEntry(
 )
 
 data class AppSettings(
+    val darkAppearance: Boolean = false,
     val aiProvider: AiProvider = AiProvider.GEMINI,
     val apiKey: String = "",
     val modelName: String = "gemini-2.5-flash",

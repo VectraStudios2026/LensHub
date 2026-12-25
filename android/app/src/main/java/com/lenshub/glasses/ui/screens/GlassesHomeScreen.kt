@@ -19,13 +19,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieFilter
@@ -38,8 +38,7 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,16 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lenshub.glasses.model.MediaType
 import com.lenshub.glasses.ui.LensHubViewModel
-import com.lenshub.glasses.ui.theme.AccentOrange
-import com.lenshub.glasses.ui.theme.AccentOrangeSoft
-import com.lenshub.glasses.ui.theme.BorderSubtle
-import com.lenshub.glasses.ui.theme.InfoBlue
-import com.lenshub.glasses.ui.theme.LiveGreen
-import com.lenshub.glasses.ui.theme.PttRed
-import com.lenshub.glasses.ui.theme.SurfaceDark
-import com.lenshub.glasses.ui.theme.SurfaceElevated
-import com.lenshub.glasses.ui.theme.TextPrimary
-import com.lenshub.glasses.ui.theme.TextSecondary
+import com.lenshub.glasses.ui.theme.LocalApplePalette
 
 @Composable
 fun GlassesHomeScreen(
@@ -80,6 +70,7 @@ fun GlassesHomeScreen(
     onNavigateToAi: () -> Unit,
     onNavigateToAlbum: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     val glasses by vm.glasses.collectAsState()
     val touchpad by vm.touchpadConfig.collectAsState()
     val album by vm.album.collectAsState()
@@ -90,188 +81,212 @@ fun GlassesHomeScreen(
     var activeModal by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.canvas),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // M08T Device Header + BLE Scanner trigger
+        // Apple Large Title
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(18.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column {
+                    Text(
+                        glasses.deviceName,
+                        color = p.label,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp
+                    )
+                    Text(
+                        "${glasses.batteryPercent}% Battery • ${glasses.storageUsedMb}/${glasses.storageTotalMb} MB",
+                        color = p.secondaryLabel,
+                        fontSize = 13.sp
+                    )
+                }
+                Surface(
+                    onClick = { activeModal = "ble" },
+                    color = p.blue.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(glasses.deviceName, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                            Text(
-                                "${if (glasses.isDemoMode) "Demo Mode" else "BLE Connected"} • Battery ${glasses.batteryPercent}% • ${glasses.storageUsedMb}/${glasses.storageTotalMb} MB",
-                                color = TextSecondary,
-                                fontSize = 12.sp
-                            )
+                        Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null, tint = p.blue, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pair BLE", color = p.blue, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // Apple Control Center 2x2 Quick Actions
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    AppleControlTile(
+                        title = "Visual AI",
+                        subtitle = "Smart recognition",
+                        icon = Icons.Default.ImageSearch,
+                        tint = p.indigo,
+                        active = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            vm.triggerSmartImageRecognition()
+                            onNavigateToAi()
                         }
-                        OutlinedButton(
-                            onClick = { activeModal = "ble" },
-                            border = BorderStroke(1.dp, InfoBlue)
+                    )
+                    AppleControlTile(
+                        title = "Take Photo",
+                        subtitle = "8MP POV capture",
+                        icon = Icons.Default.CameraAlt,
+                        tint = p.blue,
+                        active = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = { vm.takePhoto() }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    AppleControlTile(
+                        title = if (glasses.isRecordingVideo) "Stop Video" else "Record Video",
+                        subtitle = if (glasses.isRecordingVideo) "${glasses.recordingSeconds}s live" else "1080p EIS",
+                        icon = if (glasses.isRecordingVideo) Icons.Default.Stop else Icons.Default.Videocam,
+                        tint = p.red,
+                        active = glasses.isRecordingVideo,
+                        modifier = Modifier.weight(1f),
+                        onClick = { vm.toggleVideoRecording() }
+                    )
+                    AppleControlTile(
+                        title = if (glasses.isRecordingAudio) "Stop Audio" else "Voice Memo",
+                        subtitle = if (glasses.isRecordingAudio) "${glasses.recordingSeconds}s WAV" else "Glasses Mic",
+                        icon = if (glasses.isRecordingAudio) Icons.Default.Stop else Icons.Default.Mic,
+                        tint = p.orange,
+                        active = glasses.isRecordingAudio,
+                        modifier = Modifier.weight(1f),
+                        onClick = { vm.toggleAudioRecording() }
+                    )
+                }
+                // Wi-Fi Direct Sync & Album Bar
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        onClick = { vm.triggerWifiDirectSync() },
+                        color = p.card,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(0.5.dp, p.separator),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Default.BluetoothSearching, contentDescription = null, tint = InfoBlue, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Wifi, contentDescription = null, tint = p.green, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("BLE Scan", color = InfoBlue, fontSize = 12.sp)
+                            Text(if (glasses.wifiSyncActive) "Syncing..." else "Wi-Fi Sync", color = p.label, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { vm.triggerWifiDirectSync() },
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, BorderSubtle)
+                    Surface(
+                        onClick = onNavigateToAlbum,
+                        color = p.card,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(0.5.dp, p.separator),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Default.Wifi, contentDescription = null, tint = LiveGreen, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (glasses.wifiSyncActive) "Syncing..." else "Wi-Fi Direct Sync", color = TextPrimary, fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onNavigateToAlbum,
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, BorderSubtle)
-                        ) {
-                            Text("Album (${album.size})", color = TextPrimary, fontSize = 12.sp)
+                            Text("Open Album (${album.size})", color = p.blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }
             }
         }
 
-        // Quick Features (matching & upgrading original app layout)
+        // Apple Inset Grouped List of All Functional Settings
         item {
-            Text("Quick Features", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(
+                "GLASSES FEATURES",
+                color = p.secondaryLabel,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                letterSpacing = 0.5.sp,
+                modifier = Modifier.padding(start = 6.dp)
+            )
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                color = p.card,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(0.5.dp, p.separator),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Tall Smart Image Recognition card
-                QuickTile(
-                    title = "Smart image\nrecognition",
-                    icon = Icons.Default.ImageSearch,
-                    bg = AccentOrange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(126.dp),
-                    onClick = {
-                        vm.triggerSmartImageRecognition()
-                        onNavigateToAi()
-                    }
-                )
-                Column(
-                    modifier = Modifier.weight(1.7f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickTile(
-                            title = "Take photo",
-                            icon = Icons.Default.CameraAlt,
-                            bg = SurfaceElevated,
-                            borderColor = AccentOrange.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(58.dp),
-                            onClick = { vm.takePhoto() }
-                        )
-                        QuickTile(
-                            title = if (glasses.isRecordingVideo) "Stop (${glasses.recordingSeconds}s)" else "Record video",
-                            icon = if (glasses.isRecordingVideo) Icons.Default.Stop else Icons.Default.Videocam,
-                            bg = if (glasses.isRecordingVideo) PttRed else SurfaceElevated,
-                            borderColor = if (glasses.isRecordingVideo) PttRed else AccentOrange.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(58.dp),
-                            onClick = { vm.toggleVideoRecording() }
-                        )
-                    }
-                    QuickTile(
-                        title = if (glasses.isRecordingAudio) "Stop Glasses Mic Recording (${glasses.recordingSeconds}s)" else "Recording (Glasses Mic -> WAV)",
-                        icon = if (glasses.isRecordingAudio) Icons.Default.Stop else Icons.Default.Mic,
-                        bg = if (glasses.isRecordingAudio) PttRed else AccentOrange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp),
-                        onClick = { vm.toggleAudioRecording() }
+                Column {
+                    AppleGroupedRow(
+                        icon = Icons.Default.RecordVoiceOver,
+                        badgeColor = p.blue,
+                        title = "Voice Assistant",
+                        subtitle = "\"${glasses.wakePhrase}\" • ${if (glasses.wakeWordEnabled) "Active" else "Off"}",
+                        onClick = { activeModal = "voice" }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = p.separator)
+                    AppleGroupedRow(
+                        icon = Icons.Default.Translate,
+                        badgeColor = p.green,
+                        title = "AI Translation",
+                        subtitle = "139+ languages two-way live speech",
+                        onClick = { activeModal = "translation" }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = p.separator)
+                    AppleGroupedRow(
+                        icon = Icons.Default.TouchApp,
+                        badgeColor = p.indigo,
+                        title = "Touchpad Gestures",
+                        subtitle = "Long-press: ${touchpad.longPress}",
+                        onClick = { activeModal = "touchpad" }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = p.separator)
+                    AppleGroupedRow(
+                        icon = Icons.Default.AutoFixHigh,
+                        badgeColor = p.orange,
+                        title = "Comic Book Light",
+                        subtitle = "Stylize glasses photos into comic art",
+                        onClick = { activeModal = "comic" }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = p.separator)
+                    AppleGroupedRow(
+                        icon = Icons.Default.Forum,
+                        badgeColor = p.blue,
+                        title = "Chat Room",
+                        subtitle = "Room $activeRoomId • Group voice & chat",
+                        onClick = { activeModal = "chatroom" }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = p.separator)
+                    AppleGroupedRow(
+                        icon = Icons.Default.MovieFilter,
+                        badgeColor = p.red,
+                        title = "One-Tap Video",
+                        subtitle = "Auto-generate highlight reels from Album",
+                        onClick = { activeModal = "onetap" }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = p.separator)
+                    AppleGroupedRow(
+                        icon = Icons.AutoMirrored.Filled.HelpOutline,
+                        badgeColor = p.secondaryLabel,
+                        title = "Photo & Video Guide",
+                        subtitle = "M08T button gestures & tips",
+                        onClick = { activeModal = "guide" }
                     )
                 }
             }
         }
-
-        // Functional Settings (all 7 features from user's screenshots)
-        item {
-            Spacer(Modifier.height(4.dp))
-            Text("Functional Settings & Tools", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
-
-        item {
-            FeatureRow(
-                icon = Icons.Default.RecordVoiceOver,
-                title = "Voice Assistant",
-                subtitle = "\"${glasses.wakePhrase}\" • ${if (glasses.wakeWordEnabled) "Wake word ON" else "Paused"}",
-                onClick = { activeModal = "voice" }
-            )
-        }
-        item {
-            FeatureRow(
-                icon = Icons.Default.Translate,
-                title = "AI Translation",
-                subtitle = "139+ languages instant two-way speech translation",
-                onClick = { activeModal = "translation" }
-            )
-        }
-        item {
-            FeatureRow(
-                icon = Icons.Default.TouchApp,
-                title = "Touchpad Gestures",
-                subtitle = "Long-press: ${touchpad.longPress}",
-                onClick = { activeModal = "touchpad" }
-            )
-        }
-        item {
-            FeatureRow(
-                icon = Icons.Default.AutoFixHigh,
-                title = "Comic Book Light",
-                subtitle = "Transform real-life glasses photos into comic book style",
-                onClick = { activeModal = "comic" }
-            )
-        }
-        item {
-            FeatureRow(
-                icon = Icons.Default.Forum,
-                title = "Chat Room",
-                subtitle = "Room $activeRoomId • Group voice & text across connected devices",
-                onClick = { activeModal = "chatroom" }
-            )
-        }
-        item {
-            FeatureRow(
-                icon = Icons.Default.MovieFilter,
-                title = "One-Tap Video",
-                subtitle = "Combine Album clips into an instant highlight reel",
-                onClick = { activeModal = "onetap" }
-            )
-        }
-        item {
-            FeatureRow(
-                icon = Icons.Default.HelpOutline,
-                title = "Learn to Take Photos & Record Videos",
-                subtitle = "M08T button controls, LED status, and Wi-Fi Direct guide",
-                onClick = { activeModal = "guide" }
-            )
-        }
     }
 
-    // Feature Modals
     when (activeModal) {
         "ble" -> BleScannerDialog(vm = vm, onDismiss = { activeModal = null })
         "voice" -> VoiceAssistantDialog(vm = vm, onDismiss = { activeModal = null })
@@ -305,76 +320,83 @@ fun GlassesHomeScreen(
 }
 
 @Composable
-private fun QuickTile(
+private fun AppleControlTile(
     title: String,
+    subtitle: String,
     icon: ImageVector,
-    bg: Color,
-    borderColor: Color = Color.Transparent,
+    tint: Color,
+    active: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     Surface(
-        modifier = modifier.clickable { onClick() },
-        color = bg,
-        border = if (borderColor != Color.Transparent) BorderStroke(1.dp, borderColor) else null,
-        shape = RoundedCornerShape(14.dp)
+        onClick = onClick,
+        color = if (active) tint else p.card,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(0.5.dp, if (active) tint else p.separator),
+        modifier = modifier.height(92.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 14.sp)
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) Color.White.copy(alpha = 0.22f) else tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = if (active) Color.White else tint, modifier = Modifier.size(18.dp))
+            }
+            Column {
+                Text(title, color = if (active) Color.White else p.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(subtitle, color = if (active) Color.White.copy(alpha = 0.85f) else p.secondaryLabel, fontSize = 11.sp)
+            }
         }
     }
 }
 
 @Composable
-private fun FeatureRow(
+private fun AppleGroupedRow(
     icon: ImageVector,
+    badgeColor: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit
 ) {
-    Card(
+    val p = LocalApplePalette.current
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = BorderStroke(1.dp, BorderSubtle),
-        shape = RoundedCornerShape(14.dp)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(badgeColor),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(AccentOrangeSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(subtitle, color = TextSecondary, fontSize = 12.sp)
-            }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = p.label, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+            Text(subtitle, color = p.secondaryLabel, fontSize = 12.sp)
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = p.tertiaryLabel, modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
 private fun BleScannerDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
+    val p = LocalApplePalette.current
     val scanning by vm.bleManager.isScanning.collectAsState()
     val results by vm.bleManager.scanResults.collectAsState()
     val logs by vm.bleManager.connectionLog.collectAsState()
@@ -385,23 +407,19 @@ private fun BleScannerDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
             vm.bleManager.stopScan()
             onDismiss()
         },
-        containerColor = SurfaceDark,
-        title = { Text("M08T BLE Scanner & GATT", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("M08T Bluetooth LE", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { if (scanning) vm.bleManager.stopScan() else vm.bleManager.startScan() },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
-                    ) {
-                        Text(if (scanning) "Stop Scan" else "Scan BLE")
-                    }
-                    OutlinedButton(onClick = { vm.bleManager.disconnect() }) {
-                        Text("Disconnect")
-                    }
+                        colors = ButtonDefaults.buttonColors(containerColor = p.blue)
+                    ) { Text(if (scanning) "Stop" else "Scan") }
+                    OutlinedButton(onClick = { vm.bleManager.disconnect() }) { Text("Disconnect") }
                 }
                 if (results.isEmpty()) {
-                    Text("Tap Scan BLE to find nearby M08T_F2B7 / AI Glasses.", color = TextSecondary, fontSize = 12.sp)
+                    Text("Tap Scan to discover nearby M08T_F2B7 glasses.", color = p.secondaryLabel, fontSize = 13.sp)
                 } else {
                     LazyColumn(modifier = Modifier.height(140.dp)) {
                         items(results) { item ->
@@ -409,43 +427,44 @@ private fun BleScannerDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { vm.bleManager.connect(item.address) }
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text(item.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text(item.address, color = TextSecondary, fontSize = 11.sp)
+                                    Text(item.name, color = p.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(item.address, color = p.secondaryLabel, fontSize = 11.sp)
                                 }
-                                Text("${item.rssi} dBm", color = LiveGreen, fontSize = 12.sp)
+                                Text("${item.rssi} dBm", color = p.green, fontSize = 12.sp)
                             }
                         }
                     }
                 }
                 if (services.isNotEmpty()) {
-                    Text("Discovered GATT Services (${services.size}):", color = InfoBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(services.take(3).joinToString("\n"), color = TextSecondary, fontSize = 10.sp)
+                    Text("GATT Services (${services.size}):", color = p.blue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(services.take(3).joinToString("\n"), color = p.secondaryLabel, fontSize = 10.sp)
                 }
-                Text("Log: ${logs.firstOrNull() ?: ""}", color = TextSecondary, fontSize = 11.sp)
+                Text(logs.firstOrNull() ?: "", color = p.tertiaryLabel, fontSize = 11.sp)
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 vm.bleManager.stopScan()
                 onDismiss()
-            }) { Text("Done") }
+            }) { Text("Done", color = p.blue) }
         }
     )
 }
 
 @Composable
 private fun VoiceAssistantDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
+    val p = LocalApplePalette.current
     val glasses by vm.glasses.collectAsState()
     var phrase by remember { mutableStateOf(glasses.wakePhrase) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Voice Assistant (\"Hey Lens\")", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("Voice Assistant", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -453,7 +472,7 @@ private fun VoiceAssistantDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Hands-Free Wake Word", color = TextPrimary)
+                    Text("Listen for Wake Word", color = p.label)
                     Switch(checked = glasses.wakeWordEnabled, onCheckedChange = { vm.toggleWakeWord(it) })
                 }
                 OutlinedTextField(
@@ -471,7 +490,7 @@ private fun VoiceAssistantDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
                     vm.updateWakePhrase(phrase)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                colors = ButtonDefaults.buttonColors(containerColor = p.blue)
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -484,88 +503,107 @@ private fun TranslationDialog(
     entries: List<com.lenshub.glasses.model.TranslationEntry>,
     onDismiss: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     var inputText by remember { mutableStateOf("Hello, what's your name?") }
     var targetLang by remember { mutableStateOf("Spanish") }
     val langs = listOf("Spanish", "French", "Japanese", "German", "Chinese (Mandarin)", "Korean")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("AI Real-Time Translation", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("AI Translation", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    label = { Text("Speak or type phrase (English)") },
+                    label = { Text("Phrase (English)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     langs.take(3).forEach { lang ->
-                        OutlinedButton(
+                        Surface(
                             onClick = { targetLang = lang },
-                            border = BorderStroke(1.dp, if (targetLang == lang) AccentOrange else BorderSubtle),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text(lang, fontSize = 11.sp, color = if (targetLang == lang) AccentOrange else TextSecondary) }
+                            color = if (targetLang == lang) p.blue else p.pillBg,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                lang,
+                                color = if (targetLang == lang) Color.White else p.label,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     langs.drop(3).forEach { lang ->
-                        OutlinedButton(
+                        Surface(
                             onClick = { targetLang = lang },
-                            border = BorderStroke(1.dp, if (targetLang == lang) AccentOrange else BorderSubtle),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text(lang.take(8), fontSize = 11.sp, color = if (targetLang == lang) AccentOrange else TextSecondary) }
+                            color = if (targetLang == lang) p.blue else p.pillBg,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                lang.take(8),
+                                color = if (targetLang == lang) Color.White else p.label,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
                 Button(
                     onClick = { vm.translateSpeech(inputText, "English", targetLang, speakOut = true) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
-                ) { Text("Translate & Speak to Glasses") }
+                    colors = ButtonDefaults.buttonColors(containerColor = p.blue)
+                ) { Text("Translate & Speak") }
 
                 entries.take(2).forEach { e ->
-                    Surface(color = SurfaceElevated, shape = RoundedCornerShape(10.dp)) {
+                    Surface(color = p.pillBg, shape = RoundedCornerShape(12.dp)) {
                         Column(modifier = Modifier.padding(10.dp).fillMaxWidth()) {
-                            Text("${e.sourceLang} -> ${e.targetLang}", color = AccentOrange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(e.sourceText, color = TextSecondary, fontSize = 12.sp)
-                            Text(e.translatedText, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("${e.sourceLang} -> ${e.targetLang}", color = p.blue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(e.sourceText, color = p.secondaryLabel, fontSize = 12.sp)
+                            Text(e.translatedText, color = p.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = p.blue) } }
     )
 }
 
 @Composable
 private fun TouchpadDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
+    val p = LocalApplePalette.current
     val cfg by vm.touchpadConfig.collectAsState()
     var longPress by remember { mutableStateOf(cfg.longPress) }
     val options = listOf("Push-to-Talk (Selected Device)", "Wake Voice Assistant", "Toggle Video Recording", "Mute All Devices")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Touchpad Gestures", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("Touchpad Gestures", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Single Tap: ${cfg.singleTap}", color = TextSecondary, fontSize = 12.sp)
-                Text("Double Tap: ${cfg.doubleTap}", color = TextSecondary, fontSize = 12.sp)
-                Text("Swipe Forward/Back: Volume Up / Down", color = TextSecondary, fontSize = 12.sp)
+                Text("Single Tap: ${cfg.singleTap}", color = p.secondaryLabel, fontSize = 12.sp)
+                Text("Double Tap: ${cfg.doubleTap}", color = p.secondaryLabel, fontSize = 12.sp)
                 Spacer(Modifier.height(4.dp))
-                Text("Long-Press Action:", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Long-Press Action", color = p.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 options.forEach { opt ->
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { longPress = opt },
-                        color = if (longPress == opt) AccentOrangeSoft else SurfaceElevated,
-                        border = BorderStroke(1.dp, if (longPress == opt) AccentOrange else BorderSubtle),
-                        shape = RoundedCornerShape(8.dp)
+                        onClick = { longPress = opt },
+                        color = if (longPress == opt) p.blue.copy(alpha = 0.14f) else p.pillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(opt, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                        Text(
+                            opt,
+                            color = if (longPress == opt) p.blue else p.label,
+                            fontWeight = if (longPress == opt) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
             }
@@ -576,7 +614,7 @@ private fun TouchpadDialog(vm: LensHubViewModel, onDismiss: () -> Unit) {
                     vm.updateTouchpadConfig(cfg.copy(longPress = longPress))
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                colors = ButtonDefaults.buttonColors(containerColor = p.blue)
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -589,34 +627,34 @@ private fun ComicBookDialog(
     onApply: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Comic Book Light Studio", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("Comic Book Light", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Select a glasses photo to stylize with posterized colors & ink outlines:", color = TextSecondary, fontSize = 12.sp)
-                photos.take(4).forEach { p ->
+                Text("Choose a photo to stylize with real on-device ink outlines & comic colors:", color = p.secondaryLabel, fontSize = 13.sp)
+                photos.take(4).forEach { item ->
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onApply(p.id) },
-                        color = SurfaceElevated,
-                        shape = RoundedCornerShape(10.dp)
+                        onClick = { onApply(item.id) },
+                        color = p.pillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(p.title, color = TextPrimary, fontSize = 13.sp)
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(18.dp))
+                            Text(item.title, color = p.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = p.orange, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = p.blue) } }
     )
 }
 
@@ -628,13 +666,14 @@ private fun ChatRoomDialog(
     onSend: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     var editRoom by remember { mutableStateOf(roomId) }
     var msg by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Group Chat Room", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("Chat Room", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -647,17 +686,15 @@ private fun ChatRoomDialog(
                     )
                     Button(
                         onClick = { onSetRoom(editRoom) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                        colors = ButtonDefaults.buttonColors(containerColor = p.blue)
                     ) { Text("Join") }
                 }
-                Surface(color = SurfaceElevated, shape = RoundedCornerShape(10.dp)) {
+                Surface(color = p.pillBg, shape = RoundedCornerShape(12.dp)) {
                     Column(modifier = Modifier.padding(10.dp).fillMaxWidth()) {
                         if (messages.isEmpty()) {
-                            Text("Connected devices in Room $roomId can voice-bridge & chat here.", color = TextSecondary, fontSize = 12.sp)
+                            Text("Devices in Room $roomId can voice-bridge & chat here.", color = p.secondaryLabel, fontSize = 12.sp)
                         } else {
-                            messages.takeLast(5).forEach {
-                                Text(it, color = TextPrimary, fontSize = 12.sp)
-                            }
+                            messages.takeLast(5).forEach { Text(it, color = p.label, fontSize = 12.sp) }
                         }
                     }
                 }
@@ -665,18 +702,21 @@ private fun ChatRoomDialog(
                     OutlinedTextField(
                         value = msg,
                         onValueChange = { msg = it },
-                        placeholder = { Text("Broadcast to room...") },
+                        placeholder = { Text("Message room...") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    Button(onClick = {
-                        onSend(msg)
-                        msg = ""
-                    }) { Text("Send") }
+                    Button(
+                        onClick = {
+                            onSend(msg)
+                            msg = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = p.blue)
+                    ) { Text("Send") }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = p.blue) } }
     )
 }
 
@@ -686,43 +726,46 @@ private fun OneTapVideoDialog(
     onCreate: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     val styles = listOf("Travel Vlog", "Action POV", "Cinematic Night", "Comic Highlights")
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("One-Tap Video Creator", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("One-Tap Video", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Auto-compile $mediaCount items from your Album with transitions & pacing:", color = TextSecondary, fontSize = 12.sp)
+                Text("Compile $mediaCount items from your Album into a highlight reel:", color = p.secondaryLabel, fontSize = 13.sp)
                 styles.forEach { style ->
-                    OutlinedButton(
+                    Surface(
                         onClick = { onCreate(style) },
-                        modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, AccentOrange.copy(alpha = 0.6f))
+                        color = p.pillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Create \"$style\" Reel", color = TextPrimary)
+                        Text(style, color = p.blue, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(12.dp))
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = p.blue) } }
     )
 }
 
 @Composable
 private fun GuideDialog(onDismiss: () -> Unit) {
+    val p = LocalApplePalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("M08T Quick Operations Guide", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("M08T Quick Guide", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("• Single Press Shutter Button: Take 8MP photo", color = TextPrimary, fontSize = 13.sp)
-                Text("• Press & Hold 2s: Start / Stop 1080p EIS video", color = TextPrimary, fontSize = 13.sp)
-                Text("• Say \"Hey Lens\": Wake AI Voice Assistant or Translator", color = TextPrimary, fontSize = 13.sp)
-                Text("• Multi-Device PTT: Keep glasses paired to this phone, open the Hub URL on your PC/tablet/other phones, listen to all simultaneously, and hold PTT on any device card (or Volume Down) to talk ONLY to that device.", color = LiveGreen, fontSize = 12.sp)
+                Text("• Single Press Shutter: Capture 8MP photo", color = p.label, fontSize = 13.sp)
+                Text("• Hold 2s: Start / Stop 1080p EIS video", color = p.label, fontSize = 13.sp)
+                Text("• Say \"Hey Lens\": Wake Voice Assistant", color = p.label, fontSize = 13.sp)
+                Text("• Home Screen Widget: Add the LensHub widget from your phone's widget picker (or Settings -> Add Widget) for instant preview & capture.", color = p.blue, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Got It") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = p.blue) } }
     )
 }

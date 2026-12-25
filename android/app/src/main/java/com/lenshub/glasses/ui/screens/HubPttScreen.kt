@@ -3,7 +3,6 @@ package com.lenshub.glasses.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -23,9 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Headphones
@@ -34,19 +33,15 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.RemoveRedEye
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -74,19 +69,11 @@ import androidx.compose.ui.unit.sp
 import com.lenshub.glasses.model.ConnectedDevice
 import com.lenshub.glasses.model.DeviceCategory
 import com.lenshub.glasses.ui.LensHubViewModel
-import com.lenshub.glasses.ui.theme.AccentOrange
-import com.lenshub.glasses.ui.theme.AccentOrangeSoft
-import com.lenshub.glasses.ui.theme.BorderSubtle
-import com.lenshub.glasses.ui.theme.InfoBlue
-import com.lenshub.glasses.ui.theme.LiveGreen
-import com.lenshub.glasses.ui.theme.PttRed
-import com.lenshub.glasses.ui.theme.SurfaceDark
-import com.lenshub.glasses.ui.theme.SurfaceElevated
-import com.lenshub.glasses.ui.theme.TextPrimary
-import com.lenshub.glasses.ui.theme.TextSecondary
+import com.lenshub.glasses.ui.theme.LocalApplePalette
 
 @Composable
 fun HubPttScreen(vm: LensHubViewModel) {
+    val p = LocalApplePalette.current
     val glasses by vm.glasses.collectAsState()
     val devices by vm.devices.collectAsState()
     val selectedId by vm.selectedDeviceId.collectAsState()
@@ -103,138 +90,19 @@ fun HubPttScreen(vm: LensHubViewModel) {
     val selectedDevice = devices.find { it.id == selectedId } ?: devices.firstOrNull()
     val activePttDevice = devices.find { it.id == activePttId }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.canvas)
+    ) {
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Glasses & Multi-Device Hub Banner
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(AccentOrangeSoft),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Headphones, contentDescription = null, tint = AccentOrange)
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = glasses.deviceName,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 18.sp
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(if (glasses.isConnected) LiveGreen else AccentOrange)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = if (glasses.isDemoMode) "Hub Active • Demo Glasses" else "Connected via BLE",
-                                            color = TextSecondary,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                            }
-                            Surface(
-                                color = SurfaceElevated,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.BatteryChargingFull,
-                                        contentDescription = null,
-                                        tint = LiveGreen,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("${glasses.batteryPercent}%", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        // Hub URL bar for PCs, laptops, phones, radios to join over Wi-Fi
-                        Surface(
-                            color = SurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, if (hubRunning) LiveGreen.copy(alpha = 0.4f) else BorderSubtle)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(
-                                        Icons.Default.WifiTethering,
-                                        contentDescription = null,
-                                        tint = if (hubRunning) LiveGreen else TextSecondary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            "Join from PC / Phone / Tablet / Radio Browser:",
-                                            color = TextSecondary,
-                                            fontSize = 11.sp
-                                        )
-                                        Text(
-                                            text = hubUrl,
-                                            color = TextPrimary,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    color = if (btRouted) InfoBlue.copy(alpha = 0.2f) else SurfaceDark,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        text = if (btRouted) "BT SCO" else "HUB LIVE",
-                                        color = if (btRouted) InfoBlue else LiveGreen,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Audio Routing Summary Bar
+            // Apple-style Large Page Title
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -243,33 +111,155 @@ fun HubPttScreen(vm: LensHubViewModel) {
                 ) {
                     Column {
                         Text(
-                            "LISTEN-ALL MIXER (${devices.count { !it.isMuted }}/${devices.size} Active)",
-                            color = TextSecondary,
+                            "Audio Hub",
+                            color = p.label,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.8.sp
+                            letterSpacing = (-0.6).sp
                         )
                         Text(
-                            "You hear all unmuted devices. Hold PTT on any card to talk ONLY to it.",
-                            color = TextSecondary,
-                            fontSize = 11.sp
+                            "Listen to all devices • Push-to-Talk to one",
+                            color = p.secondaryLabel,
+                            fontSize = 13.sp
                         )
                     }
-                    OutlinedButton(
+                    Surface(
                         onClick = { showAddDialog = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, AccentOrange)
+                        color = p.card,
+                        shape = CircleShape,
+                        border = BorderStroke(0.5.dp, p.separator)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = AccentOrange)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add", color = AccentOrange, fontSize = 12.sp)
+                        Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Device", tint = p.blue, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
 
-            // Connected Device Cards
+            // AirPods-style Hero Device Card
+            item {
+                Surface(
+                    color = p.card,
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(0.5.dp, p.separator),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(p.blue.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.Headphones, contentDescription = null, tint = p.blue, modifier = Modifier.size(24.dp))
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column {
+                                    Text(
+                                        text = glasses.deviceName,
+                                        color = p.label,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 18.sp,
+                                        letterSpacing = (-0.3).sp
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (glasses.isConnected) p.green else p.orange)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = if (glasses.isDemoMode) "Hub Ready • Demo Glasses" else "Connected",
+                                            color = p.secondaryLabel,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = p.green.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    "${glasses.batteryPercent}%",
+                                    color = p.green,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = p.separator)
+                        Spacer(Modifier.height(14.dp))
+
+                        // AirPlay / Wi-Fi Bridge URL Pill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    Icons.Default.WifiTethering,
+                                    contentDescription = null,
+                                    tint = if (hubRunning) p.blue else p.tertiaryLabel,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text("Join from any browser on Wi-Fi", color = p.secondaryLabel, fontSize = 11.sp)
+                                    Text(
+                                        hubUrl,
+                                        color = p.label,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = p.pillBg,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    if (btRouted) "BT SCO" else "LIVE",
+                                    color = if (btRouted) p.blue else p.green,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section Header
+            item {
+                Text(
+                    "CONNECTED CHANNELS (${devices.count { !it.isMuted }}/${devices.size} LISTENING)",
+                    color = p.secondaryLabel,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.5.sp,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+
+            // Apple-style Device Channel Cards
             items(devices, key = { it.id }) { device ->
-                DeviceChannelCard(
+                AppleDeviceChannelCard(
                     device = device,
                     isSelected = device.id == selectedDevice?.id,
                     isPttTransmitting = device.id == activePttId,
@@ -288,22 +278,23 @@ fun HubPttScreen(vm: LensHubViewModel) {
             }
         }
 
-        // Bottom Master Push-to-Talk Bar (for selected device)
+        // Dynamic Island-inspired Master Push-to-Talk Dock
         val isTalking = activePttDevice != null
-        val pttBg by animateColorAsState(
-            targetValue = if (isTalking) PttRed else AccentOrange,
-            label = "pttBg"
+        val pttColor by animateColorAsState(
+            targetValue = if (isTalking) p.red else p.blue,
+            label = "applePttColor"
         )
 
         Surface(
-            color = SurfaceDark,
-            tonalElevation = 8.dp,
-            border = BorderStroke(1.dp, if (isTalking) PttRed else BorderSubtle)
+            color = p.card,
+            border = BorderStroke(0.5.dp, if (isTalking) p.red else p.separator),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -314,44 +305,44 @@ fun HubPttScreen(vm: LensHubViewModel) {
                         Icon(
                             if (isTalking) Icons.Default.Mic else Icons.Default.MicOff,
                             contentDescription = null,
-                            tint = if (isTalking) PttRed else TextSecondary,
-                            modifier = Modifier.size(18.dp)
+                            tint = if (isTalking) p.red else p.secondaryLabel,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = if (isTalking) {
-                                "MIC LIVE -> ${activePttDevice?.name} ONLY"
+                                "Talking only to ${activePttDevice?.name}"
                             } else {
-                                "MIC GATED (MUTED) • Target: ${selectedDevice?.name ?: "None"}"
+                                "Mic Muted • Target: ${selectedDevice?.name ?: "None"}"
                             },
-                            color = if (isTalking) PttRed else TextSecondary,
-                            fontWeight = FontWeight.SemiBold,
+                            color = if (isTalking) p.red else p.secondaryLabel,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 12.sp
                         )
                     }
                     if (settings.volumeDownAsPtt) {
-                        Text("Vol- PTT", color = InfoBlue, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text("Vol- PTT", color = p.blue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
                     progress = { micLevel.coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = if (isTalking) PttRed else LiveGreen,
-                    trackColor = SurfaceElevated
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = if (isTalking) p.red else p.green,
+                    trackColor = p.pillBg
                 )
                 Spacer(Modifier.height(10.dp))
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(pttBg)
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(pttColor)
                         .pointerInput(selectedDevice?.id) {
                             detectTapGestures(
                                 onPress = {
@@ -368,17 +359,17 @@ fun HubPttScreen(vm: LensHubViewModel) {
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Mic, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (isTalking) {
-                                "TRANSMITTING TO ${activePttDevice?.name?.uppercase()}..."
+                                "Transmitting to ${activePttDevice?.name}"
                             } else {
-                                "HOLD TO PUSH MIC -> ${selectedDevice?.name?.uppercase() ?: "SELECT DEVICE"}"
+                                "Hold to Talk • ${selectedDevice?.name ?: "Select Device"}"
                             },
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
                         )
                     }
                 }
@@ -398,7 +389,7 @@ fun HubPttScreen(vm: LensHubViewModel) {
 }
 
 @Composable
-private fun DeviceChannelCard(
+private fun AppleDeviceChannelCard(
     device: ConnectedDevice,
     isSelected: Boolean,
     isPttTransmitting: Boolean,
@@ -409,21 +400,22 @@ private fun DeviceChannelCard(
     onPttStart: () -> Unit,
     onPttEnd: () -> Unit
 ) {
+    val p = LocalApplePalette.current
     val borderColor = when {
-        isPttTransmitting -> PttRed
-        isSelected -> AccentOrange
-        else -> BorderSubtle
+        isPttTransmitting -> p.red
+        isSelected -> p.blue
+        else -> p.separator
     }
 
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onSelect() },
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = BorderStroke(if (isSelected || isPttTransmitting) 1.5.dp else 1.dp, borderColor),
-        shape = RoundedCornerShape(16.dp)
+        color = p.card,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(if (isSelected || isPttTransmitting) 1.5.dp else 0.5.dp, borderColor)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -432,45 +424,34 @@ private fun DeviceChannelCard(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isPttTransmitting) PttRed.copy(alpha = 0.2f) else SurfaceElevated),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isPttTransmitting) p.red.copy(alpha = 0.14f) else p.pillBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = categoryIcon(device.category),
                             contentDescription = null,
-                            tint = if (isPttTransmitting) PttRed else if (isSelected) AccentOrange else TextPrimary,
+                            tint = if (isPttTransmitting) p.red else if (isSelected) p.blue else p.label,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(device.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "${device.category.label} • ${device.ipAddress}",
-                                color = TextSecondary,
-                                fontSize = 11.sp
-                            )
-                            if (!device.isMuted) {
-                                Spacer(Modifier.width(6.dp))
-                                Text("• LISTENING", color = LiveGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        Text(device.name, color = p.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(
+                            "${device.category.label} • ${if (device.isMuted) "Muted" else "Listening"}",
+                            color = if (device.isMuted) p.tertiaryLabel else p.green,
+                            fontSize = 12.sp
+                        )
                     }
                 }
 
-                // Individual Per-Device HOLD-TO-TALK Button
+                // Individual Per-Device Capsule Hold-to-Talk Button
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPttTransmitting) PttRed else SurfaceElevated)
-                        .border(
-                            1.dp,
-                            if (isPttTransmitting) PttRed else AccentOrange.copy(alpha = 0.6f),
-                            RoundedCornerShape(10.dp)
-                        )
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isPttTransmitting) p.red else p.blue.copy(alpha = 0.12f))
                         .pointerInput(device.id) {
                             detectTapGestures(
                                 onPress = {
@@ -480,22 +461,22 @@ private fun DeviceChannelCard(
                                 }
                             )
                         }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.Mic,
-                            contentDescription = "Hold to talk to ${device.name}",
-                            tint = if (isPttTransmitting) Color.White else AccentOrange,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "Hold to talk",
+                            tint = if (isPttTransmitting) Color.White else p.blue,
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (isPttTransmitting) "LIVE" else "HOLD PTT",
-                            color = if (isPttTransmitting) Color.White else AccentOrange,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            text = if (isPttTransmitting) "Live" else "Hold",
+                            color = if (isPttTransmitting) Color.White else p.blue,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -503,16 +484,15 @@ private fun DeviceChannelCard(
 
             Spacer(Modifier.height(10.dp))
 
-            // Live incoming audio meter + per-device volume + mute
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onToggleMute, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        if (device.isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                        contentDescription = "Mute device",
-                        tint = if (device.isMuted) PttRed else LiveGreen,
+                        if (device.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = "Mute",
+                        tint = if (device.isMuted) p.red else p.secondaryLabel,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -522,33 +502,32 @@ private fun DeviceChannelCard(
                     valueRange = 0f..1f,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
-                        thumbColor = AccentOrange,
-                        activeTrackColor = if (device.isMuted) TextSecondary else LiveGreen,
-                        inactiveTrackColor = SurfaceElevated
+                        thumbColor = p.blue,
+                        activeTrackColor = if (device.isMuted) p.tertiaryLabel else p.blue,
+                        inactiveTrackColor = p.pillBg
                     )
                 )
                 Text(
                     "${(device.volume * 100).toInt()}%",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier.width(34.dp)
+                    color = p.secondaryLabel,
+                    fontSize = 12.sp,
+                    modifier = Modifier.width(36.dp)
                 )
                 if (onRemove != null) {
                     IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Remove", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Remove", tint = p.tertiaryLabel, modifier = Modifier.size(17.dp))
                     }
                 }
             }
 
-            // Live incoming audio level bar
             LinearProgressIndicator(
                 progress = { device.audioLevel.coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = if (device.isMuted) BorderSubtle else LiveGreen,
-                trackColor = SurfaceElevated
+                    .clip(RoundedCornerShape(999.dp)),
+                color = if (device.isMuted) p.separator else p.green,
+                trackColor = p.pillBg
             )
         }
     }
@@ -559,25 +538,26 @@ private fun AddDeviceDialog(
     onDismiss: () -> Unit,
     onAdd: (String, DeviceCategory) -> Unit
 ) {
+    val p = LocalApplePalette.current
     var name by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(DeviceCategory.PC_LAPTOP) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        title = { Text("Add Connected Device Slot", color = TextPrimary) },
+        containerColor = p.card,
+        title = { Text("Add Audio Channel", color = p.label, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "For live Wi-Fi audio, open the Hub URL on the other device's browser. You can also add a local/demo channel here:",
-                    color = TextSecondary,
-                    fontSize = 12.sp
+                    "Open the Hub URL in a browser on any PC, phone, tablet, or radio for live Wi-Fi audio, or add a local slot below.",
+                    color = p.secondaryLabel,
+                    fontSize = 13.sp
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Device Name") },
-                    placeholder = { Text("e.g., Gaming PC, Radio Ch 2") },
+                    placeholder = { Text("e.g., Studio Mac, Work Phone") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -599,14 +579,10 @@ private fun AddDeviceDialog(
         confirmButton = {
             Button(
                 onClick = { onAdd(name, selectedCategory) },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
-            ) {
-                Text("Add Device")
-            }
+                colors = ButtonDefaults.buttonColors(containerColor = p.blue)
+            ) { Text("Add") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = p.secondaryLabel) } }
     )
 }
 

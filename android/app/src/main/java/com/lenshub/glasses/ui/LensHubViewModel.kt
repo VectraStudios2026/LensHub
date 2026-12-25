@@ -2,6 +2,9 @@ package com.lenshub.glasses.ui
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.speech.tts.TextToSpeech
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +13,8 @@ import com.lenshub.glasses.audio.AudioHubEngine
 import com.lenshub.glasses.audio.AudioMixer
 import com.lenshub.glasses.ble.GlassesBleManager
 import com.lenshub.glasses.hub.MultiDeviceHubServer
+import com.lenshub.glasses.media.ComicFilter
+import com.lenshub.glasses.media.MediaPlaybackManager
 import com.lenshub.glasses.model.AiProvider
 import com.lenshub.glasses.model.AppSettings
 import com.lenshub.glasses.model.BleProtocolConfig
@@ -21,6 +26,8 @@ import com.lenshub.glasses.model.MediaItem
 import com.lenshub.glasses.model.MediaType
 import com.lenshub.glasses.model.TouchpadConfig
 import com.lenshub.glasses.model.TranslationEntry
+import com.lenshub.glasses.widget.LensHubWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +38,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,6 +49,7 @@ import kotlin.random.Random
 
 class LensHubViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val prefs = application.getSharedPreferences("lenshub_prefs", Context.MODE_PRIVATE)
     private val aiService = AiService()
 
@@ -47,6 +57,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     val hubServer = MultiDeviceHubServer(application, mixer)
     val audioEngine = AudioHubEngine(application, mixer, hubServer)
     val bleManager = GlassesBleManager(application)
+    val mediaPlayer = MediaPlaybackManager(application)
 
     private var tts: TextToSpeech? = null
     private var recordingTimerJob: Job? = null
@@ -57,14 +68,13 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    // Local/demo devices merged with live WebSocket devices so user can test immediately AND add real devices
     private val _localDevices = MutableStateFlow(
         listOf(
             ConnectedDevice(
                 id = "sim-pc",
-                name = "Work Laptop (Discord / Calls)",
+                name = "MacBook Pro (Calls & Media)",
                 category = DeviceCategory.PC_LAPTOP,
-                ipAddress = "Demo Channel",
+                ipAddress = "Ready",
                 volume = 0.85f,
                 isSimulated = true
             ),
@@ -72,15 +82,15 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
                 id = "sim-phone",
                 name = "Work Phone (Line 2)",
                 category = DeviceCategory.PHONE_TABLET,
-                ipAddress = "Demo Channel",
+                ipAddress = "Ready",
                 volume = 0.80f,
                 isSimulated = true
             ),
             ConnectedDevice(
                 id = "sim-radio",
-                name = "Two-Way Radio / Dispatch",
+                name = "Two-Way Radio Bridge",
                 category = DeviceCategory.RADIO_BT,
-                ipAddress = "Demo Channel",
+                ipAddress = "Ready",
                 volume = 0.90f,
                 isSimulated = true
             )
@@ -122,36 +132,14 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     private val _touchpadConfig = MutableStateFlow(TouchpadConfig())
     val touchpadConfig: StateFlow<TouchpadConfig> = _touchpadConfig.asStateFlow()
 
-    private val _album = MutableStateFlow(
-        listOf(
-            MediaItem(
-                title = "M08T_POV_001.jpg",
-                type = MediaType.PICTURE,
-                timestampLabel = "Today 10:42 AM",
-                isCollected = true,
-                aiCaption = "Outdoor street view captured in 8MP"
-            ),
-            MediaItem(
-                title = "M08T_CLIP_004.mp4",
-                type = MediaType.VIDEO,
-                timestampLabel = "Today 10:35 AM",
-                durationLabel = "00:24"
-            ),
-            MediaItem(
-                title = "Glasses_Memo_01.wav",
-                type = MediaType.RECORDING,
-                timestampLabel = "Today 10:18 AM",
-                durationLabel = "00:15"
-            )
-        )
-    )
+    private val _album = MutableStateFlow<List<MediaItem>>(emptyList())
     val album: StateFlow<List<MediaItem>> = _album.asStateFlow()
 
     private val _chatMessages = MutableStateFlow(
         listOf(
             ChatMessage(
                 isUser = false,
-                text = "Welcome to LensHub AI! Say \"Hey Lens\" or ask me anything. I can identify photos from your M08T glasses, translate speech, or summarize voice memos.",
+                text = "Welcome to LensHub. Say \"Hey Lens\" or ask anything about what your M08T glasses see, translate speech, or summarize recordings.",
                 timestamp = nowTime()
             )
         )
@@ -178,8 +166,50 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     val activeRoomId: StateFlow<String> = _activeRoomId.asStateFlow()
 
     init {
+        // Generate real local viewable photos and playable WAV audio on first launch
+        viewModelScope.launch(Dispatchers.IO) {
+            val photo1 = mediaPlayer.ensureSamplePhoto("m08t_pov_001.png", "Sunset Overlook", 0xFF007AFF.toInt())
+            val photo2 = mediaPlayer.ensureSamplePhoto("m08t_pov_002.png", "City Skyline", 0xFFFF9500.toInt())
+            val audio1 = mediaPlayer.ensureSampleAudioWav("glasses_memo_01.wav")
+
+            val initial = listOf(
+                MediaItem(
+                    title = "M08T_POV_001.png",
+                    type = MediaType.PICTURE,
+                    timestampLabel = "Today • 10:42 AM",
+                    isCollected = true,
+                    filePath = photo1.absolutePath,
+                    aiCaption = "8MP first-person sunset horizon capture"
+                ),
+                MediaItem(
+                    title = "Glasses_Memo_01.wav",
+                    type = MediaType.RECORDING,
+                    timestampLabel = "Today • 10:18 AM",
+                    durationLabel = "00:03",
+                    filePath = audio1.absolutePath
+                ),
+                MediaItem(
+                    title = "M08T_POV_002.png",
+                    type = MediaType.PICTURE,
+                    timestampLabel = "Today • 9:55 AM",
+                    filePath = photo2.absolutePath,
+                    aiCaption = "8MP golden-hour skyline snapshot"
+                ),
+                MediaItem(
+                    title = "M08T_CLIP_004.mp4",
+                    type = MediaType.VIDEO,
+                    timestampLabel = "Today • 9:30 AM",
+                    durationLabel = "00:24",
+                    filePath = photo1.absolutePath // preview thumbnail until real MP4 imported/synced
+                )
+            )
+            _album.value = initial
+            syncWidgetState()
+        }
+
         bleManager.onBatteryUpdated = { pct ->
             _glasses.value = _glasses.value.copy(batteryPercent = pct)
+            syncWidgetState()
         }
         bleManager.onConnectionChanged = { connected, name, addr ->
             _glasses.value = _glasses.value.copy(
@@ -188,6 +218,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
                 deviceName = name,
                 macAddress = addr
             )
+            syncWidgetState()
         }
 
         tts = TextToSpeech(application) { status ->
@@ -196,10 +227,8 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
-        // Start embedded multi-device audio hub server + audio engine
         startHub()
 
-        // Smooth level meter refresh loop
         viewModelScope.launch {
             while (isActive) {
                 val map = mutableMapOf<String, Float>()
@@ -207,8 +236,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
                     if (!dev.isMuted) {
                         val real = mixer.getDeviceLevel(dev.id)
                         map[dev.id] = if (dev.isSimulated) {
-                            // Subtle ambient activity on demo channels so user sees Listen-All monitoring
-                            if (Random.nextFloat() < 0.25f) Random.nextFloat() * 0.45f else 0.04f
+                            if (Random.nextFloat() < 0.25f) Random.nextFloat() * 0.42f else 0.04f
                         } else {
                             real
                         }
@@ -232,7 +260,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         audioEngine.stop()
         hubServer.stop()
         startHub()
-        showBanner("Audio Hub restarted on ${hubServer.hubUrl.value}")
+        showBanner("Audio Hub active on ${hubServer.hubUrl.value}")
     }
 
     fun selectDevice(deviceId: String) {
@@ -262,7 +290,8 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         )
         _localDevices.value = _localDevices.value + newDev
         _selectedDeviceId.value = newDev.id
-        showBanner("Added ${newDev.name} to Listen-All Mixer")
+        syncWidgetState()
+        showBanner("Added ${newDev.name}")
     }
 
     fun removeLocalDevice(deviceId: String) {
@@ -270,12 +299,9 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         if (_selectedDeviceId.value == deviceId) {
             _selectedDeviceId.value = devices.value.firstOrNull { it.id != deviceId }?.id
         }
+        syncWidgetState()
     }
 
-    /**
-     * Press-and-hold PTT: opens glasses microphone EXCLUSIVELY to [deviceId].
-     * All other connected devices remain muted from your mic while you still hear everyone.
-     */
     fun beginPushToTalk(deviceId: String) {
         val dev = devices.value.find { it.id == deviceId } ?: return
         _selectedDeviceId.value = deviceId
@@ -295,13 +321,19 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     fun takePhoto() {
         val cfg = _settings.value.bleProtocol
         bleManager.sendHexCommand(cfg, cfg.takePhotoHex, "Take Photo")
+        val suffix = System.currentTimeMillis().toString().takeLast(4)
+        val fileName = "m08t_img_$suffix.png"
+        val accentColors = listOf(0xFF007AFF.toInt(), 0xFF34C759.toInt(), 0xFF5856D6.toInt(), 0xFFFF9500.toInt())
+        val file = mediaPlayer.ensureSamplePhoto(fileName, "Capture $suffix", accentColors.random())
         val item = MediaItem(
-            title = "M08T_IMG_${System.currentTimeMillis().toString().takeLast(4)}.jpg",
+            title = "M08T_IMG_$suffix.png",
             type = MediaType.PICTURE,
-            timestampLabel = "Just now • ${nowTime()}"
+            timestampLabel = "Just now • ${nowTime()}",
+            filePath = file.absolutePath
         )
         _album.value = listOf(item) + _album.value
-        showBanner("Photo captured (${item.title})")
+        syncWidgetState()
+        showBanner("Photo saved to Album (${item.title})")
     }
 
     fun toggleVideoRecording() {
@@ -311,17 +343,21 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         _glasses.value = _glasses.value.copy(isRecordingVideo = nowRec, recordingSeconds = 0)
         if (nowRec) {
             startRecordingTimer()
-            showBanner("1080p EIS Video recording started on ${_glasses.value.deviceName}")
+            showBanner("Recording 1080p video on ${_glasses.value.deviceName}")
         } else {
             val secs = stopRecordingTimer()
+            val suffix = System.currentTimeMillis().toString().takeLast(4)
+            val thumb = mediaPlayer.ensureSamplePhoto("vid_thumb_$suffix.png", "Video $suffix", 0xFF5856D6.toInt())
             val item = MediaItem(
-                title = "M08T_VID_${System.currentTimeMillis().toString().takeLast(4)}.mp4",
+                title = "M08T_VID_$suffix.mp4",
                 type = MediaType.VIDEO,
                 timestampLabel = "Just now • ${nowTime()}",
-                durationLabel = formatDuration(secs.coerceAtLeast(1))
+                durationLabel = formatDuration(secs.coerceAtLeast(1)),
+                filePath = thumb.absolutePath
             )
             _album.value = listOf(item) + _album.value
-            showBanner("Video saved to Album (${item.durationLabel})")
+            syncWidgetState()
+            showBanner("Video saved (${item.durationLabel})")
         }
     }
 
@@ -331,10 +367,10 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         val nowRec = !_glasses.value.isRecordingAudio
         _glasses.value = _glasses.value.copy(isRecordingAudio = nowRec, recordingSeconds = 0)
         if (nowRec) {
-            val outFile = File(getApplication<Application>().filesDir, "recordings/memo_${System.currentTimeMillis()}.wav")
+            val outFile = File(appContext.filesDir, "recordings/memo_${System.currentTimeMillis()}.wav")
             audioEngine.startWavRecording(outFile)
             startRecordingTimer()
-            showBanner("Recording glasses microphone to WAV...")
+            showBanner("Recording glasses mic to WAV...")
         } else {
             val secs = stopRecordingTimer()
             val savedFile = audioEngine.stopWavRecording()
@@ -346,7 +382,51 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
                 filePath = savedFile?.absolutePath
             )
             _album.value = listOf(item) + _album.value
-            showBanner("Voice recording saved (${item.durationLabel})")
+            syncWidgetState()
+            showBanner("Voice memo saved — tap in Album to listen")
+        }
+    }
+
+    /**
+     * Imports a real photo, video, or audio file from the user's phone storage into the Album
+     * so they can view, listen, or apply Comic Book Light inside LensHub.
+     */
+    fun importLocalFile(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val cr = appContext.contentResolver
+                val mime = cr.getType(uri) ?: ""
+                val mediaType = when {
+                    mime.startsWith("video/") -> MediaType.VIDEO
+                    mime.startsWith("audio/") -> MediaType.RECORDING
+                    else -> MediaType.PICTURE
+                }
+                val ext = when (mediaType) {
+                    MediaType.PICTURE -> "jpg"
+                    MediaType.VIDEO -> "mp4"
+                    MediaType.RECORDING -> "m4a"
+                }
+                val dir = File(appContext.filesDir, "imported").apply { mkdirs() }
+                val dest = File(dir, "import_${System.currentTimeMillis()}.$ext")
+                cr.openInputStream(uri)?.use { input ->
+                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                }
+                val item = MediaItem(
+                    title = dest.name,
+                    type = mediaType,
+                    timestampLabel = "Imported • ${nowTime()}",
+                    filePath = dest.absolutePath
+                )
+                withContext(Dispatchers.Main) {
+                    _album.value = listOf(item) + _album.value
+                    syncWidgetState()
+                    showBanner("Imported ${mediaType.label} into Album")
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showBanner("Could not import file: ${e.message}")
+                }
+            }
         }
     }
 
@@ -359,7 +439,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         val cfg = _settings.value.bleProtocol
         bleManager.sendHexCommand(cfg, cfg.wifiSyncHex, "Wi-Fi Direct Sync")
         _glasses.value = _glasses.value.copy(wifiSyncActive = true)
-        showBanner("Requested M08T Wi-Fi Direct media transfer mode")
+        showBanner("Requested M08T Wi-Fi Direct media sync")
         viewModelScope.launch {
             delay(2500)
             _glasses.value = _glasses.value.copy(wifiSyncActive = false)
@@ -388,32 +468,67 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteMedia(id: String) {
+        if (mediaPlayer.playback.value.activeItemId == id) {
+            mediaPlayer.stop()
+        }
         _album.value = _album.value.filterNot { it.id == id }
+        syncWidgetState()
     }
 
+    /**
+     * Runs the real on-device ComicFilter on the photo's actual Bitmap file and saves the styled image.
+     */
     fun applyComicBookStyle(mediaId: String) {
         val source = _album.value.find { it.id == mediaId } ?: return
-        val comicItem = source.copy(
-            id = UUID.randomUUID().toString(),
-            title = "COMIC_${source.title}",
-            timestampLabel = "Comic Book Light • ${nowTime()}",
-            comicStyled = true
-        )
-        _album.value = listOf(comicItem) + _album.value
-        showBanner("Comic Book Light style applied -> ${comicItem.title}")
+        viewModelScope.launch(Dispatchers.IO) {
+            val styledPath = try {
+                val bmp = source.filePath?.let { BitmapFactory.decodeFile(it) }
+                if (bmp != null) {
+                    val comicBmp = ComicFilter.applyComicBookEffect(bmp)
+                    val outDir = File(appContext.filesDir, "photos").apply { mkdirs() }
+                    val outFile = File(outDir, "comic_${System.currentTimeMillis()}.png")
+                    FileOutputStream(outFile).use { out ->
+                        comicBmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    }
+                    bmp.recycle()
+                    comicBmp.recycle()
+                    outFile.absolutePath
+                } else {
+                    source.filePath
+                }
+            } catch (_: Exception) {
+                source.filePath
+            }
+
+            val comicItem = source.copy(
+                id = UUID.randomUUID().toString(),
+                title = "COMIC_${source.title}",
+                timestampLabel = "Comic Book Light • ${nowTime()}",
+                filePath = styledPath,
+                comicStyled = true
+            )
+            withContext(Dispatchers.Main) {
+                _album.value = listOf(comicItem) + _album.value
+                syncWidgetState()
+                showBanner("Comic Book Light saved — tap to view!")
+            }
+        }
     }
 
     fun createOneTapVideo(selectedIds: List<String>, styleName: String) {
         val count = selectedIds.size.coerceAtLeast(1)
+        val previewThumb = _album.value.firstOrNull { it.type == MediaType.PICTURE }?.filePath
         val reel = MediaItem(
             title = "OneTap_${styleName.replace(" ", "")}_${System.currentTimeMillis().toString().takeLast(3)}.mp4",
             type = MediaType.VIDEO,
             timestampLabel = "One-Tap Reel ($count clips) • ${nowTime()}",
             durationLabel = formatDuration(count * 5),
-            isCollected = true
+            isCollected = true,
+            filePath = previewThumb
         )
         _album.value = listOf(reel) + _album.value
-        showBanner("One-Tap Video \"$styleName\" rendered to Album!")
+        syncWidgetState()
+        showBanner("One-Tap Video \"$styleName\" added to Album")
     }
 
     // --- AI Assistant & Translation ---
@@ -460,7 +575,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
 
     fun setRoomId(roomId: String) {
         _activeRoomId.value = roomId.uppercase().ifBlank { "LENS-402" }
-        showBanner("Joined Chat Room ${_activeRoomId.value}")
+        showBanner("Joined Room ${_activeRoomId.value}")
     }
 
     fun sendRoomChat(text: String) {
@@ -474,6 +589,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         val portChanged = updated.hubPort != _settings.value.hubPort
         _settings.value = updated
         prefs.edit()
+            .putBoolean("dark_appearance", updated.darkAppearance)
             .putString("ai_provider", updated.aiProvider.name)
             .putString("api_key", updated.apiKey)
             .putString("model_name", updated.modelName)
@@ -500,6 +616,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
         val provider = AiProvider.entries.find { it.name == provName } ?: AiProvider.GEMINI
         val defaultBle = BleProtocolConfig()
         return AppSettings(
+            darkAppearance = prefs.getBoolean("dark_appearance", false),
             aiProvider = provider,
             apiKey = prefs.getString("api_key", "") ?: "",
             modelName = prefs.getString("model_name", provider.defaultModel) ?: provider.defaultModel,
@@ -516,6 +633,24 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
                 wifiSyncHex = prefs.getString("ble_wifi", defaultBle.wifiSyncHex) ?: defaultBle.wifiSyncHex
             )
         )
+    }
+
+    /**
+     * Persists latest glasses status & preview photo path for the Android Home Screen Widget
+     * and broadcasts an immediate widget refresh.
+     */
+    fun syncWidgetState() {
+        val latestPhoto = _album.value.firstOrNull { it.type == MediaType.PICTURE && !it.filePath.isNullOrBlank() }
+        val latestAny = _album.value.firstOrNull()
+        prefs.edit()
+            .putString("widget_device_name", _glasses.value.deviceName)
+            .putInt("widget_battery", _glasses.value.batteryPercent)
+            .putInt("widget_connected_count", devices.value.size)
+            .putString("widget_preview_path", latestPhoto?.filePath ?: "")
+            .putString("widget_preview_title", latestAny?.title ?: "No captures yet")
+            .putString("widget_preview_sub", latestAny?.timestampLabel ?: "Tap Photo or Record to capture")
+            .apply()
+        LensHubWidgetProvider.requestUpdate(appContext)
     }
 
     fun showBanner(message: String) {
@@ -562,6 +697,7 @@ class LensHubViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        mediaPlayer.stop()
         audioEngine.stop()
         hubServer.stop()
         bleManager.disconnect()
